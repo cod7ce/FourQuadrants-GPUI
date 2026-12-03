@@ -479,7 +479,7 @@ mod tests {
         assert!(!store.backup_path().exists());
         assert_eq!(store.load().unwrap(), document);
 
-        document.settings.theme = "forest".to_string();
+        document.settings.theme = "light".to_string();
         document.add_task("second", date(2026, 7, 6), 2);
         store.save(&document).unwrap();
         assert!(store.backup_path().exists());
@@ -865,7 +865,7 @@ mod tests {
         // External writers are detected too, even when the bytes remain valid.
         store_b.load().unwrap();
         let mut external = second.clone();
-        external.settings.theme = "terminal".to_string();
+        external.settings.theme = "dark".to_string();
         fs::write(&path, document_bytes(&external).unwrap()).unwrap();
         let error = store_b.save(&second).unwrap_err();
         assert!(format!("{error:#}").contains("changed on disk"));

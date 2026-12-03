@@ -52,6 +52,7 @@ cp "$ROOT/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 cp "$ROOT/assets/icons/HUGEICONS-LICENSE.txt" "$APP/Contents/Resources/HUGEICONS-LICENSE.txt"
 cp "$ROOT/assets/icons/LUCIDE-LICENSE.txt" "$APP/Contents/Resources/LUCIDE-LICENSE.txt"
+cp "$ROOT/docs/licenses/monocode.txt" "$APP/Contents/Resources/MONOCODE-LICENSE.txt"
 cp "$SPARKLE_SDK/LICENSE" "$APP/Contents/Resources/SPARKLE-LICENSE.txt"
 
 ARCH="$(xcrun lipo -archs "$APP/Contents/MacOS/four-quadrants")"

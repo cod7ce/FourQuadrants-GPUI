@@ -128,10 +128,8 @@ impl Morph {
     }
 }
 
-fn island_palette(settings: &model::Settings) -> Palette {
-    let mut settings = settings.clone();
-    settings.theme = "dark".into();
-    let p = Palette::new(&settings, WindowAppearance::Dark);
+fn island_palette(settings: &model::Settings, appearance: WindowAppearance) -> Palette {
+    let p = Palette::new(settings, appearance);
     Palette {
         bg: black(),
         text: white(),
@@ -729,7 +727,7 @@ impl Render for Island {
         };
         let owner = workspace.read(cx);
         let doc = &owner.doc;
-        let p = island_palette(&doc.settings);
+        let p = island_palette(&doc.settings, window.appearance());
         let en = doc.settings.language == "en";
         let tr = |zh: &'static str, english: &'static str| if en { english } else { zh };
         let tasks = island_tasks(doc, &owner.confetti);

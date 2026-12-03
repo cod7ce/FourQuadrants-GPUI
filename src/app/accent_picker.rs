@@ -260,33 +260,6 @@ impl AccentPicker {
 
 impl EventEmitter<AccentChanged> for AccentPicker {}
 
-pub(super) fn spectrum_dot() -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        |bounds, _, window, _| {
-            let radius = bounds.size.width.min(bounds.size.height) / 2.;
-            let center = bounds.center();
-            let count = (f32::from(radius) * 2. * window.scale_factor()).ceil() as usize;
-            let width = radius * 2. / count.max(1) as f32;
-            for index in 0..count {
-                let x = -radius + width * (index as f32 + 0.5);
-                let half_height = px((f32::from(radius).powi(2) - f32::from(x).powi(2))
-                    .max(0.)
-                    .sqrt());
-                window.paint_quad(fill(
-                    Bounds::from_corners(
-                        point(center.x + x - width / 2., center.y - half_height),
-                        point(center.x + x + width / 2., center.y + half_height),
-                    ),
-                    hsla(index as f32 / count as f32, 0.8, 0.6, 1.),
-                ));
-            }
-        },
-    )
-    .absolute()
-    .inset_0()
-}
-
 fn spectrum() -> impl IntoElement {
     canvas(
         |_, _, _| (),

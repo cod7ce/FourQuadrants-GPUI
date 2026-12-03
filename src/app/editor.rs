@@ -1235,7 +1235,6 @@ impl Workspace {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(p.panel)
             .child(
                 div()
                     .h(px(44.))

@@ -20,12 +20,7 @@ unsafe extern "C" {
     fn fq_prepare_task_complete_sound(bytes: *const u8, length: usize);
     fn fq_set_task_complete_sound_enabled(enabled: i32);
     fn fq_play_task_complete_sound();
-    fn fq_configure_window_material(
-        view: *mut std::ffi::c_void,
-        enabled: i32,
-        appearance: i32,
-        blur_radius: f64,
-    ) -> i32;
+    fn fq_configure_window_material(view: *mut std::ffi::c_void, enabled: i32) -> i32;
     fn fq_task_dialog_bounds(
         view: *mut std::ffi::c_void,
         width: f64,
@@ -228,10 +223,8 @@ pub fn configure_window_material(
     #[cfg(target_os = "macos")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let (enabled, blur_radius) = match &settings.window_effects {
-            Some(effects) => (effects.transparency > 0., f64::from(effects.blur_radius)),
-            None => (settings.glass, -1.),
-        };
+        let enabled =
+            settings.glass && crate::theme::Palette::is_dark(settings, window.appearance());
         window.set_background_appearance(if enabled {
             gpui::WindowBackgroundAppearance::Transparent
         } else {
@@ -242,28 +235,12 @@ pub fn configure_window_material(
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
             bail!("Expected an AppKit window");
         };
-        let appearance = match settings.theme_mode() {
-            "system" => -1,
-            "light" => 0,
-            _ => 1,
-        };
         // GPUI calls this on the main thread; the borrowed NSView remains alive for
         // this synchronous call. The bridge retains its own material in AppKit.
-        let installed = unsafe {
-            fq_configure_window_material(
-                handle.ns_view.as_ptr(),
-                i32::from(enabled),
-                appearance,
-                blur_radius,
-            )
-        };
+        let installed =
+            unsafe { fq_configure_window_material(handle.ns_view.as_ptr(), i32::from(enabled)) };
         if installed == 0 {
-            // Keep the legacy fallback, but never replace an explicit radius with
-            // a fixed blur while claiming the user's requested value was applied.
-            if enabled && settings.window_effects.is_none() {
-                window.set_background_appearance(gpui::WindowBackgroundAppearance::Blurred);
-            }
-            bail!("无法应用窗口透明与模糊效果 / Could not apply window transparency and blur");
+            bail!("无法应用窗口玻璃效果 / Could not apply window glass effect");
         }
     }
     #[cfg(not(target_os = "macos"))]

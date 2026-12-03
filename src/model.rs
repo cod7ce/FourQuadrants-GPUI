@@ -327,13 +327,16 @@ impl MarkdownNote {
     }
 }
 
+pub use crate::workspace_theme::WorkspaceTheme;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(remote = "Self", default, rename_all = "camelCase")]
 pub struct Settings {
-    /// system | light | dark | ocean | forest | terminal
+    /// system | light | dark
     pub theme: String,
-    /// None preserves the original named palettes until appearance is edited.
-    pub appearance: Option<AppearanceSettings>,
+    pub workspace_theme: WorkspaceTheme,
+    pub accent_hex: Option<String>,
+    pub edge_to_edge: bool,
     /// zh | en
     pub language: String,
     pub font_size: f32,
@@ -347,10 +350,6 @@ pub struct Settings {
     /// The sidebar uses a compact icon rail to leave more room for content.
     pub sidebar_collapsed: bool,
     pub glass: bool,
-    /// Theme tint strength over the native glass material, 0..=1.
-    pub opacity: f32,
-    /// None preserves the legacy glass settings until window effects are edited.
-    pub window_effects: Option<WindowEffectsSettings>,
     pub background_image: Option<String>,
     pub background_opacity: f32,
     pub background_blur: f32,
@@ -367,7 +366,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: "system".to_string(),
-            appearance: None,
+            workspace_theme: WorkspaceTheme::Default,
+            accent_hex: None,
+            edge_to_edge: false,
             language: "zh".to_string(),
             font_size: 14.0,
             font_family: String::new(),
@@ -378,8 +379,6 @@ impl Default for Settings {
             island_enabled: false,
             sidebar_collapsed: false,
             glass: true,
-            opacity: 0.50,
-            window_effects: None,
             background_image: None,
             background_opacity: 1.0,
             background_blur: 0.0,
@@ -391,126 +390,61 @@ impl Default for Settings {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct WindowEffectsSettings {
-    /// Window transparency, 0..=1.
-    pub transparency: f32,
-    /// Blur radius behind the window, 0..=64; independent of background images.
-    pub blur_radius: f32,
-}
-
-impl Default for WindowEffectsSettings {
-    fn default() -> Self {
-        Self {
-            transparency: 0.40,
-            blur_radius: 24.0,
-        }
+// The remote derive supplies a decoder using the same fields and defaults as
+// the encoder. Decode obsolete keys separately so no legacy state survives.
+impl Serialize for Settings {
+    fn serialize<S: serde::Serializer>(&self, out: S) -> Result<S::Ok, S::Error> {
+        Settings::serialize(self, out)
     }
 }
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct AppearanceSettings {
-    /// Surface hue in degrees, 0..=360.
-    pub hue: f32,
-    /// Surface saturation, 0..=1.
-    pub saturation: f32,
-    /// Dark background lightness, 0..=0.20.
-    pub dark_lightness: f32,
-    /// Opaque accent color in #RRGGBB notation.
-    pub accent_hex: String,
-}
-
-impl Default for AppearanceSettings {
-    fn default() -> Self {
-        Self {
-            hue: 220.0,
-            saturation: 0.10,
-            dark_lightness: 0.05,
-            accent_hex: "#6AA9EF".to_string(),
+impl<'de> Deserialize<'de> for Settings {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Appearance {
+            accent_hex: Option<String>,
         }
+        #[derive(Deserialize)]
+        struct Effects {
+            transparency: Option<f32>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Wire {
+            appearance: Option<Appearance>,
+            window_effects: Option<Effects>,
+            #[serde(flatten, with = "Settings")]
+            current: Settings,
+        }
+        let wire = Wire::deserialize(input)?;
+        let mut s = wire.current;
+        let named = match s.theme.as_str() {
+            "ocean" => Some(WorkspaceTheme::Harbor),
+            "forest" => Some(WorkspaceTheme::Moss),
+            "terminal" => {
+                s.font_family = "Menlo".into();
+                Some(WorkspaceTheme::Ink)
+            }
+            _ => None,
+        };
+        if let Some(theme) = named {
+            s.theme = "dark".into();
+            s.workspace_theme = theme;
+        }
+        if s.accent_hex.is_none() {
+            s.accent_hex = wire.appearance.and_then(|a| a.accent_hex);
+        }
+        if let Some(effects) = wire.window_effects {
+            s.glass = effects.transparency.unwrap_or(0.4) > 0.;
+        }
+        Ok(s)
     }
 }
-
 impl Settings {
-    /// Resolves legacy glass settings without changing the serialized settings.
-    pub fn window_effects_values(&self, dark: bool) -> WindowEffectsSettings {
-        if let Some(effects) = &self.window_effects {
-            return effects.clone();
-        }
-        if !self.glass {
-            return WindowEffectsSettings {
-                transparency: 0.0,
-                blur_radius: 0.0,
-            };
-        }
-        let opacity = self.opacity.clamp(0.0, 1.0);
-        let root_alpha = if dark {
-            0.30 + opacity * 0.50
-        } else {
-            0.08 + opacity * 0.28
-        };
-        WindowEffectsSettings {
-            // Compose the legacy root tint and the panel's 0.12 alpha.
-            transparency: (1.0 - root_alpha) * (1.0 - 0.12),
-            blur_radius: 24.0,
-        }
-    }
-
-    /// Materializes window effects on the first edit, preserving other settings.
-    pub fn customize_window_effects(&mut self, dark: bool) -> &mut WindowEffectsSettings {
-        if self.window_effects.is_none() {
-            self.window_effects = Some(self.window_effects_values(dark));
-        }
-        self.window_effects
-            .as_mut()
-            .expect("window effects were materialized")
-    }
-
-    /// Resolves old named themes without changing the serialized settings.
-    pub fn appearance_values(&self) -> AppearanceSettings {
-        if let Some(appearance) = &self.appearance {
-            return appearance.clone();
-        }
-        // HSL approximations of the legacy backgrounds; accents stay exact.
-        let (hue, saturation, dark_lightness, accent_hex) = match self.theme.as_str() {
-            "ocean" => (212.0, 0.35, 0.076, "#7DB8D9"),
-            "forest" => (146.0, 0.20, 0.065, "#A3C1A3"),
-            "terminal" => (140.0, 0.23, 0.044, "#8FC9A0"),
-            _ => return AppearanceSettings::default(),
-        };
-        AppearanceSettings {
-            hue,
-            saturation,
-            dark_lightness,
-            accent_hex: accent_hex.to_string(),
-        }
-    }
-
-    /// The three display modes; legacy named themes always used dark mode.
-    pub fn theme_mode(&self) -> &str {
-        match self.theme.as_str() {
-            "ocean" | "forest" | "terminal" => "dark",
-            mode => mode,
-        }
-    }
-
-    /// Call before any appearance edit, including changing mode or resetting.
-    pub fn customize_appearance(&mut self) -> &mut AppearanceSettings {
-        if self.appearance.is_none() {
-            self.appearance = Some(self.appearance_values());
-        }
-        if self.theme == "terminal" {
-            // Terminal forced Menlo even when another font had been saved.
-            self.font_family = "Menlo".to_string();
-        }
-        if matches!(self.theme.as_str(), "ocean" | "forest" | "terminal") {
-            self.theme = "dark".to_string();
-        }
-        self.appearance
-            .as_mut()
-            .expect("appearance was materialized")
+    pub fn effective_accent_hex(&self, dark: bool) -> String {
+        self.accent_hex
+            .clone()
+            .unwrap_or_else(|| format!("#{:06X}", self.workspace_theme.colors(dark).accent))
     }
 }
 
@@ -1650,34 +1584,16 @@ impl Document {
 impl Settings {
     fn validate(&self) -> Result<()> {
         ensure!(
-            matches!(
-                self.theme.as_str(),
-                "system" | "light" | "dark" | "ocean" | "forest" | "terminal"
-            ),
+            matches!(self.theme.as_str(), "system" | "light" | "dark"),
             "unsupported theme {}",
             self.theme
         );
-        if let Some(appearance) = &self.appearance {
+        if let Some(hex) = &self.accent_hex {
             ensure!(
-                appearance.hue.is_finite() && (0.0..=360.0).contains(&appearance.hue),
-                "appearance.hue must be between 0 and 360 degrees"
-            );
-            ensure!(
-                appearance.saturation.is_finite() && (0.0..=1.0).contains(&appearance.saturation),
-                "appearance.saturation must be between 0 and 1"
-            );
-            ensure!(
-                appearance.dark_lightness.is_finite()
-                    && (0.0..=0.20).contains(&appearance.dark_lightness),
-                "appearance.darkLightness must be between 0 and 0.20"
-            );
-            ensure!(
-                appearance.accent_hex.len() == 7
-                    && appearance.accent_hex.starts_with('#')
-                    && appearance.accent_hex.as_bytes()[1..]
-                        .iter()
-                        .all(u8::is_ascii_hexdigit),
-                "appearance.accentHex must be an opaque #RRGGBB color"
+                hex.len() == 7
+                    && hex.starts_with('#')
+                    && hex.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit),
+                "accentHex must be an opaque #RRGGBB color"
             );
         }
         ensure!(
@@ -1689,20 +1605,6 @@ impl Settings {
             self.font_size.is_finite() && self.font_size > 0.0,
             "fontSize must be a positive finite number"
         );
-        ensure!(
-            self.opacity.is_finite() && (0.0..=1.0).contains(&self.opacity),
-            "opacity must be between 0 and 1"
-        );
-        if let Some(effects) = &self.window_effects {
-            ensure!(
-                effects.transparency.is_finite() && (0.0..=1.0).contains(&effects.transparency),
-                "windowEffects.transparency must be between 0 and 1"
-            );
-            ensure!(
-                effects.blur_radius.is_finite() && (0.0..=64.0).contains(&effects.blur_radius),
-                "windowEffects.blurRadius must be between 0 and 64"
-            );
-        }
         ensure!(
             self.background_opacity.is_finite() && (0.0..=1.0).contains(&self.background_opacity),
             "backgroundOpacity must be between 0 and 1"
@@ -1957,7 +1859,7 @@ mod tests {
         assert!(parsed.orphan_progress_notes.is_empty());
 
         parsed.tasks[0].rich_content = Some("cnRmZA==".to_string());
-        parsed.settings.theme = "ocean".to_string();
+        parsed.settings.workspace_theme = WorkspaceTheme::Harbor;
         parsed.settings.parse_rules.push(ParseRule {
             name: "rule".to_string(),
             pattern: "(?P<title>.+)".to_string(),
@@ -3333,346 +3235,50 @@ mod tests {
     }
 
     #[test]
-    fn window_effects_defaults_and_partial_json_remain_compatible() {
-        let defaults = WindowEffectsSettings::default();
-        assert_eq!(defaults.transparency, 0.40);
-        assert_eq!(defaults.blur_radius, 24.0);
-        assert!(Settings::default().window_effects.is_none());
-        for value in [json!({}), json!({"windowEffects": null})] {
-            let settings: Settings = serde_json::from_value(value).unwrap();
-            assert!(settings.window_effects.is_none());
-            settings.validate().unwrap();
-        }
-        let settings: Settings = serde_json::from_value(json!({"windowEffects": {}})).unwrap();
-        assert_eq!(settings.window_effects, Some(defaults.clone()));
-        let partial: Settings = serde_json::from_value(json!({
-            "windowEffects": {"transparency": 0.75}
-        }))
-        .unwrap();
-        assert_eq!(
-            partial.window_effects,
-            Some(WindowEffectsSettings {
-                transparency: 0.75,
-                ..defaults
-            })
-        );
-    }
-
-    #[test]
-    fn window_effects_resolve_legacy_dark_light_and_disabled_glass() {
-        for (opacity, dark_transparency, light_transparency) in [
-            (-1.0, 0.616, 0.8096),
-            (0.0, 0.616, 0.8096),
-            (0.5, 0.396, 0.6864),
-            (1.0, 0.176, 0.5632),
-            (2.0, 0.176, 0.5632),
+    fn migrate_legacy_theme_once_and_preserve_preferences() {
+        for (old, expected) in [
+            ("ocean", WorkspaceTheme::Harbor),
+            ("forest", WorkspaceTheme::Moss),
+            ("terminal", WorkspaceTheme::Ink),
         ] {
-            for (dark, transparency) in [(true, dark_transparency), (false, light_transparency)] {
-                let settings = Settings {
-                    opacity,
-                    ..Default::default()
-                };
-                let original = settings.clone();
-                let effects = settings.window_effects_values(dark);
-                assert!((effects.transparency - transparency).abs() < 0.000001);
-                assert_eq!(effects.blur_radius, 24.0);
-                assert_eq!(settings, original, "resolving must not migrate on read");
-
-                let disabled = Settings {
-                    glass: false,
-                    ..settings
-                };
-                assert_eq!(
-                    disabled.window_effects_values(dark),
-                    WindowEffectsSettings {
-                        transparency: 0.0,
-                        blur_radius: 0.0,
-                    }
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn window_effects_materialization_preserves_appearance_font_and_background() {
-        for theme in ["system", "light", "dark", "ocean", "forest", "terminal"] {
-            for appearance in [
-                None,
-                Some(AppearanceSettings {
-                    hue: 135.0,
-                    saturation: 0.42,
-                    dark_lightness: 0.13,
-                    accent_hex: "#C389DB".into(),
-                }),
-            ] {
-                for dark in [false, true] {
-                    let mut settings = Settings {
-                        theme: theme.into(),
-                        appearance: appearance.clone(),
-                        font_family: "Helvetica".into(),
-                        font_size: 18.0,
-                        opacity: 0.75,
-                        background_image: Some("wallpaper.png".into()),
-                        background_blur: 17.0,
-                        ..Default::default()
-                    };
-                    let mut expected = settings.clone();
-                    let legacy = settings.window_effects_values(dark);
-                    assert_eq!(settings.customize_window_effects(dark), &legacy);
-                    expected.window_effects = Some(legacy);
-                    assert_eq!(settings, expected);
-
-                    settings.customize_window_effects(!dark).transparency = 0.25;
-                    expected.window_effects.as_mut().unwrap().transparency = 0.25;
-                    assert_eq!(settings, expected);
-                    settings.validate().unwrap();
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn window_effects_custom_values_roundtrip_and_override_legacy_settings() {
-        let custom = WindowEffectsSettings {
-            transparency: 0.625,
-            blur_radius: 48.5,
-        };
-        let mut settings = Settings {
-            glass: false,
-            opacity: 0.12,
-            window_effects: Some(custom.clone()),
-            background_blur: 96.0,
-            ..Default::default()
-        };
-        for dark in [false, true] {
-            assert_eq!(settings.window_effects_values(dark), custom);
-            assert_eq!(settings.customize_window_effects(dark), &custom);
-        }
-        let mut resolved = settings.window_effects_values(true);
-        resolved.blur_radius = 0.0;
-        assert_ne!(resolved, settings.window_effects_values(true));
-        assert_eq!(settings.window_effects, Some(custom));
-        let serialized = serde_json::to_value(&settings).unwrap();
-        assert_eq!(
-            serialized["windowEffects"],
-            json!({"transparency": 0.625, "blurRadius": 48.5})
-        );
-        assert_eq!(serialized["backgroundBlur"], json!(96.0));
-        let restored: Settings = serde_json::from_value(serialized).unwrap();
-        assert_eq!(restored, settings);
-        restored.validate().unwrap();
-    }
-
-    #[test]
-    fn window_effects_validation_accepts_bounds_and_rejects_invalid_numbers() {
-        for (field, invalid) in [
-            (
-                "transparency",
-                [-0.01, 1.01, f32::NAN, f32::INFINITY, f32::NEG_INFINITY],
-            ),
-            (
-                "blurRadius",
-                [-0.01, 64.01, f32::NAN, f32::INFINITY, f32::NEG_INFINITY],
-            ),
-        ] {
-            for value in invalid {
-                let mut doc = Document::default();
-                let effects = doc.settings.customize_window_effects(true);
-                match field {
-                    "transparency" => effects.transparency = value,
-                    _ => effects.blur_radius = value,
-                }
-                let error = doc.validate().unwrap_err().to_string();
-                assert!(error.contains(&format!("windowEffects.{field}")), "{error}");
-            }
-        }
-        for transparency in [0.0, 1.0] {
-            for blur_radius in [0.0, 64.0] {
-                let settings = Settings {
-                    window_effects: Some(WindowEffectsSettings {
-                        transparency,
-                        blur_radius,
-                    }),
-                    ..Default::default()
-                };
-                settings.validate().unwrap();
-            }
-        }
-    }
-
-    #[test]
-    fn appearance_defaults_and_legacy_json_remain_compatible() {
-        let defaults = AppearanceSettings::default();
-        assert_eq!(defaults.hue, 220.0);
-        assert_eq!(defaults.saturation, 0.10);
-        assert_eq!(defaults.dark_lightness, 0.05);
-        assert_eq!(defaults.accent_hex, "#6AA9EF");
-        for theme in ["system", "light", "dark", "ocean", "forest", "terminal"] {
-            let settings: Settings = serde_json::from_value(json!({"theme": theme})).unwrap();
-            settings.validate().unwrap();
-            assert!(settings.appearance.is_none());
-            let named = matches!(theme, "ocean" | "forest" | "terminal");
-            assert_eq!(settings.theme_mode(), if named { "dark" } else { theme });
-            if !named {
-                assert_eq!(settings.appearance_values(), defaults);
-            }
-        }
-        let partial: Settings = serde_json::from_value(json!({
-            "appearance": {"hue": 120.0}
-        }))
-        .unwrap();
-        assert_eq!(
-            partial.appearance_values(),
-            AppearanceSettings {
-                hue: 120.0,
-                ..defaults
-            }
-        );
-    }
-
-    #[test]
-    fn appearance_materializes_legacy_colors_and_preserves_effective_font() {
-        for (theme, hue, saturation, lightness, accent) in [
-            ("ocean", 212.0, 0.35, 0.076, "#7DB8D9"),
-            ("forest", 146.0, 0.20, 0.065, "#A3C1A3"),
-            ("terminal", 140.0, 0.23, 0.044, "#8FC9A0"),
-        ] {
-            let mut settings = Settings {
-                theme: theme.into(),
-                font_family: "Helvetica".into(),
-                ..Default::default()
-            };
-            let resolved = settings.appearance_values();
-            assert_eq!(
-                resolved,
-                AppearanceSettings {
-                    hue,
-                    saturation,
-                    dark_lightness: lightness,
-                    accent_hex: accent.into()
-                }
-            );
-            assert!(
-                settings.appearance.is_none(),
-                "resolution must not migrate on read"
-            );
-            assert_eq!(settings.theme, theme);
-            assert_eq!(settings.customize_appearance().clone(), resolved);
+            let settings: Settings = serde_json::from_value(json!({"theme":old,"fontFamily":"Custom","language":"en","glass":true,"windowEffects":{"transparency":0.0,"blurRadius":56},"appearance":{"hue":45,"accentHex":"#abcdef"}})).unwrap();
+            assert_eq!(settings.workspace_theme, expected);
             assert_eq!(settings.theme, "dark");
             assert_eq!(
                 settings.font_family,
-                if theme == "terminal" {
-                    "Menlo"
-                } else {
-                    "Helvetica"
-                }
+                if old == "terminal" { "Menlo" } else { "Custom" }
             );
-            settings.customize_appearance().hue = 45.0;
-            settings.customize_appearance().accent_hex = "#e08e8e".into();
-            assert_eq!(settings.appearance_values().hue, 45.0);
-            assert_eq!(settings.appearance_values().accent_hex, "#e08e8e");
-            settings.validate().unwrap();
-        }
-    }
-
-    #[test]
-    fn appearance_custom_values_roundtrip_and_survive_materialization() {
-        let custom = AppearanceSettings {
-            hue: 270.0,
-            saturation: 0.4,
-            dark_lightness: 0.18,
-            accent_hex: "#DB8ABE".into(),
-        };
-        for theme in ["system", "light", "dark", "ocean", "forest", "terminal"] {
-            let mut settings = Settings {
-                theme: theme.into(),
-                appearance: Some(custom.clone()),
-                ..Default::default()
-            };
-            assert_eq!(settings.appearance_values(), custom);
-            assert_eq!(settings.customize_appearance(), &custom);
+            assert_eq!(settings.language, "en");
+            assert!(!settings.glass);
+            assert_eq!(settings.effective_accent_hex(false), "#abcdef");
             let serialized = serde_json::to_value(&settings).unwrap();
+            for obsolete in ["appearance", "windowEffects", "opacity"] {
+                assert!(serialized.get(obsolete).is_none());
+            }
             assert_eq!(
-                serialized["appearance"].clone(),
-                json!({
-                    "hue": 270.0, "saturation": 0.4_f32, "darkLightness": 0.18_f32, "accentHex": "#DB8ABE"
-                })
-            );
-            let restored: Settings = serde_json::from_value(serialized).unwrap();
-            assert_eq!(restored, settings);
-            restored.validate().unwrap();
-        }
-    }
-
-    #[test]
-    fn appearance_validation_bounds_numbers_and_rejects_malformed_hex() {
-        for (field, invalid) in [
-            (
-                "hue",
-                vec![-0.01, 360.01, f32::NAN, f32::INFINITY, f32::NEG_INFINITY],
-            ),
-            (
-                "saturation",
-                vec![-0.01, 1.01, f32::NAN, f32::INFINITY, f32::NEG_INFINITY],
-            ),
-            (
-                "darkLightness",
-                vec![-0.01, 0.201, f32::NAN, f32::INFINITY, f32::NEG_INFINITY],
-            ),
-        ] {
-            for value in invalid {
-                let mut doc = Document::default();
-                let appearance = doc.settings.customize_appearance();
-                match field {
-                    "hue" => appearance.hue = value,
-                    "saturation" => appearance.saturation = value,
-                    _ => appearance.dark_lightness = value,
-                }
-                let error = doc.validate().unwrap_err().to_string();
-                assert!(error.contains(field), "{error}");
-            }
-        }
-        for invalid in [
-            "",
-            "6AA9EF",
-            "#FFF",
-            "#6AA9EF00",
-            "#GG0000",
-            " #6AA9EF",
-            "#é1234",
-            "#12345\n",
-        ] {
-            let mut settings = Settings::default();
-            settings.customize_appearance().accent_hex = invalid.into();
-            assert!(
+                serde_json::from_value::<Settings>(serialized).unwrap(),
                 settings
-                    .validate()
-                    .unwrap_err()
-                    .to_string()
-                    .contains("accentHex")
             );
-        }
-        for hue in [0.0, 360.0] {
-            for saturation in [0.0, 1.0] {
-                for lightness in [0.0, 0.20] {
-                    let settings = Settings {
-                        appearance: Some(AppearanceSettings {
-                            hue,
-                            saturation,
-                            dark_lightness: lightness,
-                            accent_hex: "#aBcDeF".into(),
-                        }),
-                        ..Default::default()
-                    };
-                    settings.validate().unwrap();
-                }
-            }
         }
     }
 
     #[test]
-    fn settings_accept_terminal_theme_and_all_background_fills() {
-        for theme in ["system", "light", "dark", "ocean", "forest", "terminal"] {
+    fn custom_accent_requires_six_hex_digits() {
+        for invalid in ["", "red", "#fff", "#12345z", "#112233ff"] {
+            assert!(
+                Settings {
+                    accent_hex: Some(invalid.into()),
+                    ..Default::default()
+                }
+                .validate()
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn settings_accept_display_modes_and_all_background_fills() {
+        for theme in ["system", "light", "dark"] {
             for fill in ["fill", "fit", "tile", "stretch"] {
                 let settings = Settings {
                     theme: theme.to_string(),

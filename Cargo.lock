@@ -1879,7 +1879,7 @@ dependencies = [
 
 [[package]]
 name = "four-quadrants"
-version = "0.21.6"
+version = "0.22.0"
 dependencies = [
  "anyhow",
  "base64",

@@ -203,6 +203,7 @@ impl SliderField {
 enum SettingsTab {
     #[default]
     Appearance,
+    Window,
     Background,
     Tags,
     Parsing,
@@ -215,6 +216,7 @@ impl SettingsTab {
     fn id(self) -> &'static str {
         match self {
             Self::Appearance => "appearance",
+            Self::Window => "window",
             Self::Background => "background",
             Self::Tags => "tags",
             Self::Parsing => "parsing",
@@ -230,11 +232,6 @@ pub struct SettingsEditor {
     font_family: Entity<InputState>,
     font_size: SliderField,
     accent: Entity<accent_picker::AccentPicker>,
-    window_transparency: SliderField,
-    window_blur: SliderField,
-    hue: SliderField,
-    saturation: SliderField,
-    dark_lightness: SliderField,
     background_opacity: SliderField,
     background_blur: SliderField,
     background_scrim: SliderField,
@@ -256,7 +253,6 @@ pub struct SettingsEditor {
     preview_version: u64,
     builtin_tag: String,
     last_settings: Settings,
-    last_dark: bool,
     picking_background: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -274,18 +270,13 @@ impl SettingsEditor {
                 window,
                 cx,
             ),
-            font_size: NumberSetting::FontSize.slider(s, dark, cx),
+            font_size: NumberSetting::FontSize.slider(s, cx),
             accent: cx.new(|cx| {
-                accent_picker::AccentPicker::new(&s.appearance_values().accent_hex, window, cx)
+                accent_picker::AccentPicker::new(&s.effective_accent_hex(dark), window, cx)
             }),
-            window_transparency: NumberSetting::WindowTransparency.slider(s, dark, cx),
-            window_blur: NumberSetting::WindowBlur.slider(s, dark, cx),
-            hue: NumberSetting::Hue.slider(s, dark, cx),
-            saturation: NumberSetting::Saturation.slider(s, dark, cx),
-            dark_lightness: NumberSetting::DarkLightness.slider(s, dark, cx),
-            background_opacity: NumberSetting::BackgroundOpacity.slider(s, dark, cx),
-            background_blur: NumberSetting::BackgroundBlur.slider(s, dark, cx),
-            background_scrim: NumberSetting::BackgroundScrim.slider(s, dark, cx),
+            background_opacity: NumberSetting::BackgroundOpacity.slider(s, cx),
+            background_blur: NumberSetting::BackgroundBlur.slider(s, cx),
+            background_scrim: NumberSetting::BackgroundScrim.slider(s, cx),
             tag_name: field("", theme::tr(s, "标签名称", "Tag name"), false, window, cx),
             tag_color: field("#8B7DD8", "#RRGGBB", false, window, cx),
             selected_tag: None,
@@ -316,7 +307,6 @@ impl SettingsEditor {
             preview_version: 0,
             builtin_tag: s.builtin_parse_tag_name.clone(),
             last_settings: s.clone(),
-            last_dark: dark,
             picking_background: false,
             _subscriptions: Vec::new(),
         }
@@ -333,17 +323,9 @@ impl SettingsEditor {
         ]
     }
 
-    fn appearance_sliders(&self) -> [(NumberSetting, SliderField); 9] {
+    fn appearance_sliders(&self) -> [(NumberSetting, SliderField); 4] {
         [
             (NumberSetting::FontSize, self.font_size.clone()),
-            (
-                NumberSetting::WindowTransparency,
-                self.window_transparency.clone(),
-            ),
-            (NumberSetting::WindowBlur, self.window_blur.clone()),
-            (NumberSetting::Hue, self.hue.clone()),
-            (NumberSetting::Saturation, self.saturation.clone()),
-            (NumberSetting::DarkLightness, self.dark_lightness.clone()),
             (
                 NumberSetting::BackgroundOpacity,
                 self.background_opacity.clone(),
@@ -380,15 +362,14 @@ impl SettingsEditor {
         }
         let dark = Palette::is_dark(new, window.appearance());
         for (kind, slider) in self.appearance_sliders() {
-            if kind.current(old, self.last_dark) != kind.current(new, dark) {
-                slider.set_value(kind.current(new, dark), window, cx);
+            if kind.current(old) != kind.current(new) {
+                slider.set_value(kind.current(new), window, cx);
             }
         }
         self.accent.update(cx, |picker, cx| {
-            picker.set_value(&new.appearance_values().accent_hex, window, cx);
+            picker.set_value(&new.effective_accent_hex(dark), window, cx);
         });
         self.last_settings = new.clone();
-        self.last_dark = dark;
         if let Some(selected) = self.selected_tag.clone() {
             match doc.tags.iter().find(|tag| tag.id == selected.id).cloned() {
                 Some(current) if current != selected => {
@@ -713,11 +694,6 @@ fn color_hex(value: &str) -> Result<u32> {
 #[derive(Clone, Copy)]
 enum NumberSetting {
     FontSize,
-    WindowTransparency,
-    WindowBlur,
-    Hue,
-    Saturation,
-    DarkLightness,
     BackgroundOpacity,
     BackgroundBlur,
     BackgroundScrim,
@@ -725,54 +701,32 @@ enum NumberSetting {
 impl NumberSetting {
     fn unit(self) -> &'static str {
         match self {
-            Self::FontSize | Self::WindowBlur | Self::BackgroundBlur => "px",
-            Self::Hue => "°",
-            Self::WindowTransparency
-            | Self::Saturation
-            | Self::DarkLightness
-            | Self::BackgroundOpacity
-            | Self::BackgroundScrim => "%",
+            Self::FontSize | Self::BackgroundBlur => "px",
+            Self::BackgroundOpacity | Self::BackgroundScrim => "%",
         }
     }
-    fn slider(self, settings: &Settings, dark: bool, cx: &mut App) -> SliderField {
-        SliderField::new(self.current(settings, dark), self.limits(), cx)
+    fn slider(self, settings: &Settings, cx: &mut App) -> SliderField {
+        SliderField::new(self.current(settings), self.limits(), cx)
     }
     fn limits(self) -> (f32, f32, f32) {
         match self {
             Self::FontSize => (10., 28., 1.),
-            Self::WindowTransparency => (0., 100., 1.),
-            Self::WindowBlur => (0., 64., 1.),
-            Self::Hue => (0., 360., 1.),
-            Self::Saturation => (0., 100., 1.),
-            Self::DarkLightness => (0., 20., 1.),
             Self::BackgroundOpacity => (0., 100., 5.),
             Self::BackgroundBlur => (0., 40., 2.),
             Self::BackgroundScrim => (0., 100., 5.),
         }
     }
-    fn current(self, s: &Settings, dark: bool) -> f32 {
+    fn current(self, s: &Settings) -> f32 {
         match self {
             Self::FontSize => s.font_size,
-            Self::WindowTransparency => s.window_effects_values(dark).transparency * 100.,
-            Self::WindowBlur => s.window_effects_values(dark).blur_radius,
-            Self::Hue => s.appearance_values().hue,
-            Self::Saturation => s.appearance_values().saturation * 100.,
-            Self::DarkLightness => s.appearance_values().dark_lightness * 100.,
             Self::BackgroundOpacity => s.background_opacity * 100.,
             Self::BackgroundBlur => s.background_blur,
             Self::BackgroundScrim => s.background_scrim * 100.,
         }
     }
-    fn write(self, s: &mut Settings, value: f32, dark: bool) {
+    fn write(self, s: &mut Settings, value: f32) {
         match self {
             Self::FontSize => s.font_size = value,
-            Self::WindowTransparency => {
-                s.customize_window_effects(dark).transparency = value / 100.
-            }
-            Self::WindowBlur => s.customize_window_effects(dark).blur_radius = value,
-            Self::Hue => s.customize_appearance().hue = value,
-            Self::Saturation => s.customize_appearance().saturation = value / 100.,
-            Self::DarkLightness => s.customize_appearance().dark_lightness = value / 100.,
             Self::BackgroundOpacity => s.background_opacity = value / 100.,
             Self::BackgroundBlur => s.background_blur = value,
             Self::BackgroundScrim => s.background_scrim = value / 100.,
@@ -800,19 +754,21 @@ impl Workspace {
                 if !this
                     .doc
                     .settings
-                    .appearance_values()
-                    .accent_hex
+                    .effective_accent_hex(Palette::is_dark(&this.doc.settings, window.appearance()))
                     .eq_ignore_ascii_case(&event.0)
                 {
                     this.change(cx, |doc| {
-                        doc.settings.customize_appearance().accent_hex = event.0.clone();
+                        doc.settings.accent_hex = Some(event.0.clone());
                         Ok(())
                     });
                     this.apply_theme(window, cx);
                 }
                 picker.update(cx, |picker, cx| {
                     picker.set_value(
-                        &this.doc.settings.appearance_values().accent_hex,
+                        &this.doc.settings.effective_accent_hex(Palette::is_dark(
+                            &this.doc.settings,
+                            window.appearance(),
+                        )),
                         window,
                         cx,
                     )
@@ -829,19 +785,18 @@ impl Workspace {
                     let Some(value) = slider.accept_change(value.start(), window, cx) else {
                         return;
                     };
-                    let dark = Palette::is_dark(&this.doc.settings, window.appearance());
-                    if (kind.current(&this.doc.settings, dark) - value).abs() > 0.0001 {
+                    if (kind.current(&this.doc.settings) - value).abs() > 0.0001 {
                         // Commit each distinct step through the existing atomic save path.
                         // Keeping no pending document changes makes close/history safe.
                         this.change(cx, |doc| {
-                            kind.write(&mut doc.settings, value, dark);
+                            kind.write(&mut doc.settings, value);
                             Ok(())
                         });
                         this.apply_theme(window, cx);
                     }
                     // On save failure restore the committed value; keep change's error.
                     // Also absorb percentage conversion rounding before the next event.
-                    slider.set_value(kind.current(&this.doc.settings, dark), window, cx);
+                    slider.set_value(kind.current(&this.doc.settings), window, cx);
                     cx.notify();
                 });
             self.settings_editor._subscriptions.push(subscription);
@@ -1168,6 +1123,7 @@ impl Workspace {
             .border_color(p.border);
         for (tab, zh, en) in [
             (SettingsTab::Appearance, "外观", "Appearance"),
+            (SettingsTab::Window, "窗口", "Window"),
             (SettingsTab::Background, "背景", "Background"),
             (SettingsTab::Tags, "标签", "Tags"),
             (SettingsTab::Parsing, "解析", "Parsing"),
@@ -1198,6 +1154,7 @@ impl Workspace {
         }
         let content = match active_tab {
             SettingsTab::Appearance => self.settings_appearance(&s, p, cx),
+            SettingsTab::Window => self.settings_window(&s, p, cx),
             SettingsTab::Background => self.settings_background(&s, p, cx),
             SettingsTab::Tags => self.settings_tags(p, cx),
             SettingsTab::Parsing => self.settings_rules(&s, p, cx),
@@ -1240,18 +1197,16 @@ impl Workspace {
     }
 
     fn settings_appearance(&self, s: &Settings, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let mut themes = div().flex().flex_wrap().gap_2();
+        let mut modes = div().flex().flex_wrap().gap_2();
         for (value, zh, en) in [
             ("system", "跟随系统", "System"),
             ("dark", "深色", "Dark"),
             ("light", "浅色", "Light"),
         ] {
-            let selected = s.theme_mode() == value;
+            let selected = s.theme == value;
             let mut preview_settings = s.clone();
-            preview_settings.customize_appearance();
             preview_settings.theme = value.into();
             preview_settings.glass = false;
-            preview_settings.window_effects = None;
             let preview_palette = Palette::new(
                 &preview_settings,
                 if p.dark {
@@ -1268,7 +1223,7 @@ impl Workspace {
             } else {
                 theme_preview(preview_palette)
             };
-            themes = themes.child(
+            modes = modes.child(
                 div()
                     .id(SharedString::from(format!("settings-theme-{value}")))
                     .flex()
@@ -1305,7 +1260,6 @@ impl Workspace {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.change(cx, |doc| {
-                            doc.settings.customize_appearance();
                             doc.settings.theme = value.into();
                             Ok(())
                         });
@@ -1313,33 +1267,55 @@ impl Workspace {
                     })),
             );
         }
-        let appearance = s.appearance_values();
-        let mut accents = div().flex().flex_wrap().items_center().gap_2();
-        let mut custom_accent = true;
-        for (id, zh, en, hex) in [
-            ("blue", "蓝", "Blue", "#6AA9EF"),
-            ("violet", "紫", "Violet", "#9B8AFB"),
-            ("pink", "粉", "Pink", "#DB8ABE"),
-            ("coral", "珊瑚", "Coral", "#E08E8E"),
-            ("amber", "琥珀", "Amber", "#DAAA63"),
-            ("sage", "鼠尾草", "Sage", "#83B59C"),
-            ("ocean", "海蓝", "Ocean", "#7DB8D9"),
-            ("forest", "森林", "Forest", "#A3C1A3"),
-            ("mint", "薄荷", "Mint", "#8FC9A0"),
-        ] {
-            let selected = appearance.accent_hex.eq_ignore_ascii_case(hex);
-            custom_accent &= !selected;
-            let mut swatch_settings = s.clone();
-            swatch_settings.customize_appearance().accent_hex = hex.into();
-            let swatch = Palette::new(
-                &swatch_settings,
-                if p.dark {
-                    WindowAppearance::Dark
-                } else {
-                    WindowAppearance::Light
-                },
+        let dark = p.dark;
+        let mut themes = div().flex().flex_wrap().gap_2();
+        for theme in crate::model::WorkspaceTheme::ALL {
+            let selected = s.workspace_theme == theme;
+            let colors = theme.colors(dark);
+            let label = theme.label();
+            let key = theme.label().to_ascii_lowercase();
+            themes = themes.child(
+                chip(
+                    SharedString::from(format!("settings-palette-{key}")),
+                    label.to_owned(),
+                    p,
+                )
+                .border_1()
+                .border_color(if selected { p.accent } else { p.border })
+                .bg(if selected { p.selected } else { p.subtle })
+                .text_color(if selected { p.accent } else { p.text })
+                .child(
+                    div()
+                        .ml_1()
+                        .size(px(8.))
+                        .rounded_full()
+                        .bg(gpui::rgb(colors.accent)),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.change(cx, |doc| {
+                        doc.settings.workspace_theme = theme;
+                        Ok(())
+                    });
+                    this.apply_theme(window, cx);
+                })),
             );
-            let label = self.t(zh, en).to_owned();
+        }
+        let accent = s.effective_accent_hex(dark);
+        let mut accents = div().flex().flex_wrap().items_center().gap_2();
+        for (id, hex) in [
+            ("blue", "#4DA3F5"),
+            ("violet", "#9B8AFB"),
+            ("pink", "#DB8ABE"),
+            ("coral", "#E08E8E"),
+            ("amber", "#DAAA63"),
+            ("sage", "#83B59C"),
+            ("ocean", "#7DB8D9"),
+            ("forest", "#6FBF73"),
+            ("mint", "#3FC1B5"),
+        ] {
+            let selected = accent.eq_ignore_ascii_case(hex);
+            let value = hex.to_string();
+            let color = u32::from_str_radix(&hex[1..], 16).unwrap();
             accents = accents.child(
                 div()
                     .id(SharedString::from(format!("settings-accent-{id}")))
@@ -1355,33 +1331,18 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(move |style| style.bg(p.hover))
-                    .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-                    .child(
-                        div()
-                            .size(px(22.))
-                            .rounded_full()
-                            .bg(swatch.accent)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(selected, |el| {
-                                el.text_color(swatch.accent_text)
-                                    .child(glyph(IconName::Check))
-                            }),
-                    )
+                    .child(div().size(px(22.)).rounded_full().bg(gpui::rgb(color)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.change(cx, |doc| {
-                            doc.settings.customize_appearance().accent_hex = hex.into();
+                            doc.settings.accent_hex = Some(value.clone());
                             Ok(())
                         });
                         this.apply_theme(window, cx);
                     })),
             );
         }
-        let accent_picker = self.settings_editor.accent.clone();
-        let reset_picker = accent_picker.clone();
-        let custom_label = self.t("自定义", "Custom").to_owned();
+        let picker = self.settings_editor.accent.clone();
+        let reset = picker.clone();
         accents = accents.child(
             Popover::new("settings-accent-custom")
                 .anchor(Corner::TopRight)
@@ -1391,40 +1352,26 @@ impl Workspace {
                         .compact()
                         .h(px(32.))
                         .px(px(6.))
-                        .selected(custom_accent)
-                        .border_1()
-                        .border_color(if custom_accent {
-                            p.text
-                        } else {
-                            transparent_black()
-                        })
-                        .child(
-                            div()
-                                .relative()
-                                .size(px(22.))
-                                .rounded_full()
-                                .overflow_hidden()
-                                .when(custom_accent, |el| {
-                                    el.bg(p.accent)
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .text_color(p.accent_text)
-                                        .child(glyph(IconName::Check))
-                                })
-                                .when(!custom_accent, |el| el.child(accent_picker::spectrum_dot())),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(p.muted)
-                                .child(custom_label),
-                        ),
+                        .child(self.t("自定义", "Custom").to_owned()),
                 )
                 .on_open_change(move |_, window, cx| {
-                    reset_picker.update(cx, |picker, cx| picker.reset_input(window, cx));
+                    reset.update(cx, |p, cx| p.reset_input(window, cx))
                 })
-                .content(move |_, _, _| accent_picker.clone()),
+                .content(move |_, _, _| picker.clone()),
+        );
+        accents = accents.child(
+            chip(
+                "settings-accent-reset",
+                self.t("主题默认", "Theme default").to_owned(),
+                p,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.change(cx, |doc| {
+                    doc.settings.accent_hex = None;
+                    Ok(())
+                });
+                this.apply_theme(window, cx);
+            })),
         );
         let mut languages = div().flex().flex_wrap().items_center().gap_2();
         for (code, label) in [("zh", "简体中文"), ("en", "English")] {
@@ -1473,7 +1420,6 @@ impl Workspace {
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.change(cx, |doc| {
-                            doc.settings.customize_appearance();
                             doc.settings.font_family = family.into();
                             Ok(())
                         });
@@ -1482,10 +1428,10 @@ impl Workspace {
             );
         }
         section(
-            self.t("外观与偏好", "Appearance & preferences"),
+            self.t("工作区主题", "Workspace theme"),
             self.t(
-                "让工作空间更适合你的节奏。",
-                "Make the workspace feel like yours.",
+                "配色会随显示模式切换明暗版本。",
+                "Each palette includes light and dark variants.",
             ),
             p,
         )
@@ -1500,80 +1446,27 @@ impl Workspace {
                         .text_color(p.muted)
                         .child(self.t("显示模式", "Appearance mode").to_owned()),
                 )
-                .child(themes),
+                .child(modes),
         )
-        .child(
-            div().flex().flex_col().gap_2()
-                .child(div().text_xs().text_color(p.muted)
-                    .child(self.t("强调色", "Accent color").to_owned()))
-                .child(accents),
-        )
-        .child(
-            div().flex().flex_wrap().gap_2()
-                .child(self.settings_number(NumberSetting::Hue,
-                    self.t("界面色相", "Surface hue"), &self.settings_editor.hue, p, cx))
-                .child(self.settings_number(NumberSetting::Saturation,
-                    self.t("界面饱和度", "Surface saturation"), &self.settings_editor.saturation, p, cx))
-                .child(self.settings_number(NumberSetting::DarkLightness,
-                    self.t("深色模式亮度", "Dark mode lightness"), &self.settings_editor.dark_lightness, p, cx)),
-        )
-        .child(
-            div().flex().flex_wrap().items_center().gap_3()
-                .child(div().flex_1().min_w(px(180.)).text_xs().text_color(p.muted)
-                    .child(self.t(
-                        "色相与饱和度调整界面底色；亮度只影响深色模式。修改立即生效。",
-                        "Hue and saturation tint the surfaces. Lightness applies to dark mode. Changes appear immediately.",
-                    ).to_owned()))
-                .child(chip("settings-reset-colors", self.t("重置色彩", "Reset colors").to_owned(), p)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.change(cx, |doc| {
-                            *doc.settings.customize_appearance() = Default::default();
-                            Ok(())
-                        });
-                        this.apply_theme(window, cx);
-                    }))),
-        )
+        .child(themes)
         .child(
             div()
                 .flex()
-                .flex_wrap()
-                .pt_4()
-                .border_t_1()
-                .border_color(p.border)
-                .gap_4()
-                .items_center()
-                .child(self.settings_number(
-                    NumberSetting::WindowTransparency,
-                    self.t("窗口透明度", "Window transparency"),
-                    &self.settings_editor.window_transparency,
-                    p,
-                    cx,
-                ))
-                .child(self.settings_number(
-                    NumberSetting::WindowBlur,
-                    self.t("窗口模糊 · Blur", "Window blur"),
-                    &self.settings_editor.window_blur,
-                    p,
-                    cx,
-                )),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(p.muted)
-                .child(self.t(
-                    "透明度越高，越能看到窗口后方；0% 为实色。Blur 为 0 时清晰透视，调高后逐渐模糊。文字保持清晰，背景图片的模糊在「背景」中单独调整。",
-                    "Higher transparency reveals more behind the window; 0% is solid. Blur at 0 keeps the view clear; higher values soften it. Text stays crisp. Image blur is separate under Background.",
-                ).to_owned()),
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(self.t("强调色", "Accent color").to_owned()),
+                )
+                .child(accents),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .pt_4()
-                .border_t_1()
-                .border_color(p.border)
                 .child(
                     div()
                         .text_xs()
@@ -1604,7 +1497,6 @@ impl Workspace {
                             .trim()
                             .to_owned();
                         this.change(cx, |doc| {
-                            doc.settings.customize_appearance();
                             doc.settings.font_family = if font.is_empty() {
                                 ".SystemUIFont".into()
                             } else {
@@ -1656,6 +1548,44 @@ impl Workspace {
                             })
                         })),
                 ),
+        )
+        .into_any_element()
+    }
+
+    fn settings_window(&self, s: &Settings, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        section(
+            self.t("窗口", "Window"),
+            self.t(
+                "调整主工作区边缘与窗口材质。",
+                "Adjust workspace edges and native window material.",
+            ),
+            p,
+        )
+        .child(
+            Switch::new("settings-edge-to-edge")
+                .small()
+                .checked(s.edge_to_edge)
+                .label(self.t("内容区贴边", "Edge-to-edge content").to_owned())
+                .on_click(cx.listener(|this, value: &bool, window, cx| {
+                    this.change(cx, |doc| {
+                        doc.settings.edge_to_edge = *value;
+                        Ok(())
+                    });
+                    this.apply_theme(window, cx);
+                })),
+        )
+        .child(
+            Switch::new("settings-glass")
+                .small()
+                .checked(s.glass)
+                .label(self.t("深色玻璃效果", "Dark glass effect").to_owned())
+                .on_click(cx.listener(|this, value: &bool, window, cx| {
+                    this.change(cx, |doc| {
+                        doc.settings.glass = *value;
+                        Ok(())
+                    });
+                    this.apply_theme(window, cx);
+                })),
         )
         .into_any_element()
     }

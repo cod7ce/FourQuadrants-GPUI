@@ -64,7 +64,7 @@ impl Workspace {
             .min_h_0()
             .flex()
             .flex_col()
-            .p_4()
+            .when(!self.doc.settings.edge_to_edge, |el| el.p_4())
             .when(stacked, |el| el.w_full().h(month_height).flex_shrink_0())
             .when(!stacked, |el| el.flex_1())
             .child(
@@ -351,7 +351,7 @@ impl Workspace {
                 })
                 .child(
                     div()
-                        .p_4()
+                        .when(!self.doc.settings.edge_to_edge, |el| el.p_4())
                         .flex_shrink_0()
                         .flex()
                         .flex_col()
@@ -391,7 +391,7 @@ impl Workspace {
                     div()
                         .id("calendar-day-list")
                         .min_w_0()
-                        .p_3()
+                        .when(!self.doc.settings.edge_to_edge, |el| el.p_3())
                         .flex()
                         .flex_col()
                         .gap_1()

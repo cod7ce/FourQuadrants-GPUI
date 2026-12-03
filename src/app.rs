@@ -30,9 +30,13 @@ use settings::SettingsEditor;
 use std::{collections::HashSet, path::PathBuf};
 
 const SIDEBAR_RAIL_WIDTH: f32 = 44.;
+const SIDEBAR_WIDTH: f32 = 204.;
+const QUADRANT_GAP: f32 = 12.;
 const SIDEBAR_RAIL_BUTTON_SIZE: f32 = 32.;
+const SIDEBAR_ICON_SIZE: f32 = 18.;
 const TASK_CHECKBOX_SIZE: f32 = 15.;
 const TASK_TITLE_GAP: f32 = 6.;
+const TASK_LINE_REM: f32 = 0.875 * 1.45;
 const TASK_CONNECTOR_GAP: f32 = 6.;
 
 actions!(
@@ -124,74 +128,83 @@ enum TaskContainerTarget {
     CalendarDay(NaiveDate),
 }
 
+const DRAG_PREVIEW_WIDTH: f32 = 260.;
+const DRAG_PREVIEW_HEIGHT: f32 = 64.;
+
+// GPUI positions the preview root at pointer - source_grip. Keep that grip
+// unless the source row extends beyond the smaller preview card.
+fn drag_preview_adjustment(grip: Point<Pixels>) -> Point<Pixels> {
+    let anchor = point(
+        grip.x.clamp(px(0.), px(DRAG_PREVIEW_WIDTH - 1.)),
+        grip.y.clamp(px(0.), px(DRAG_PREVIEW_HEIGHT - 1.)),
+    );
+    grip - anchor
+}
+
 struct DragPreview {
     task: DragTask,
-    offset: Point<Pixels>,
+    adjustment: Point<Pixels>,
 }
 
 impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let p = self.task.palette;
-        div().w(px(260.)).h(px(64.)).child(
-            div()
-                .absolute()
-                // GPUI subtracts the original grip offset; compensate inside a
-                // wrapper, since the root's own position is supplied by GPUI.
-                .left(self.offset.x + px(20.))
-                .top(self.offset.y + px(20.))
-                .w(px(252.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(p.accent.opacity(0.6))
-                .shadow_lg()
-                .bg(p.bg.alpha(0.98))
-                .text_color(p.text)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .w(px(3.))
-                        .h(px(28.))
-                        .rounded_full()
-                        .bg(self.task.color),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(self.task.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(p.muted)
-                                .child(self.task.hint),
-                        ),
-                )
-                .with_animation(
-                    "drag-lift",
-                    Animation::new(std::time::Duration::from_millis(140))
-                        .with_easing(ease_out_quint()),
-                    |el, progress| {
-                        el.opacity(0.55 + 0.45 * progress)
-                            .w(px(252. + 8. * progress))
-                            .ml(px(-4. * progress))
-                            .mt(px(-4. * progress))
-                    },
-                ),
-        )
+        div()
+            .w(px(DRAG_PREVIEW_WIDTH))
+            .h(px(DRAG_PREVIEW_HEIGHT))
+            .child(
+                div()
+                    .absolute()
+                    .left(self.adjustment.x)
+                    .top(self.adjustment.y)
+                    .w(px(DRAG_PREVIEW_WIDTH))
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.accent.opacity(0.6))
+                    .shadow_lg()
+                    .bg(p.bg.alpha(0.98))
+                    .text_color(p.text)
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .w(px(3.))
+                            .h(px(28.))
+                            .rounded_full()
+                            .bg(self.task.color),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(self.task.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(p.muted)
+                                    .child(self.task.hint),
+                            ),
+                    )
+                    .with_animation(
+                        "drag-lift",
+                        Animation::new(std::time::Duration::from_millis(140))
+                            .with_easing(ease_out_quint()),
+                        |el, progress| el.opacity(0.55 + 0.45 * progress),
+                    ),
+            )
     }
 }
 
@@ -211,7 +224,7 @@ fn start_task_drag(
     });
     cx.new(|_| DragPreview {
         task: task.clone(),
-        offset,
+        adjustment: drag_preview_adjustment(offset),
     })
 }
 
@@ -390,11 +403,21 @@ fn sidebar_button(
         SIDEBAR_RAIL_BUTTON_SIZE
     }))
     .rounded(px(6.))
-    .child(Icon::new(SidebarToggle).with_size(px(if expanded { 14. } else { 18. })))
+    .child(Icon::new(SidebarToggle).with_size(px(SIDEBAR_ICON_SIZE)))
 }
 
 pub fn glyph(icon: impl Into<Icon>) -> Icon {
     Icon::new(icon).with_size(px(15.))
+}
+
+// In icon/label rows the system font's visible ink sits slightly above the
+// center of its line box. Move only the label, not the hit area or icon.
+fn optical_label() -> Div {
+    div().relative().top(px(1.))
+}
+
+fn sidebar_text_label() -> Div {
+    div().relative().top(px(2.))
 }
 
 fn metadata_item(window: &Window, icon: IconName, text: impl Into<SharedString>) -> Div {
@@ -495,7 +518,7 @@ fn task_checkbox(id: impl Into<ElementId>, completed: bool, p: Palette) -> State
         .id(id)
         .w(px(TASK_CHECKBOX_SIZE))
         // Match text_sm's font size and the task title's first-line height.
-        .h(rems(0.875 * 1.45))
+        .h(rems(TASK_LINE_REM))
         .flex_shrink_0()
         .flex()
         .items_center()
@@ -670,6 +693,17 @@ fn weekly_order(a: &Task, a_completed: bool, b: &Task, b_completed: bool) -> std
 fn matches_tag_week(task: &Task, tag: &str, week: NaiveDate) -> bool {
     task.tags.iter().any(|id| id == tag)
         && model::week_start(task.week_start) == model::week_start(week)
+}
+
+/// Children whose parent is filtered out start their own visible tree. A matching
+/// descendant must neither disappear nor be rendered twice under a matching parent.
+fn filtered_tree_roots<'a>(tasks: impl Iterator<Item = &'a Task>) -> Vec<&'a Task> {
+    let visible: Vec<_> = tasks.collect();
+    let ids: HashSet<_> = visible.iter().map(|task| task.id.as_str()).collect();
+    visible
+        .into_iter()
+        .filter(|task| !task.parent_id.as_deref().is_some_and(|p| ids.contains(p)))
+        .collect()
 }
 
 fn week_completion(doc: &Document, week: NaiveDate) -> [(usize, usize); 4] {
@@ -983,11 +1017,7 @@ impl Workspace {
         theme.colors.scrollbar_thumb_hover = palette.text.opacity(0.25);
         theme.radius = px(6.);
         theme.radius_lg = px(8.);
-        theme.font_family = if self.doc.settings.theme == "terminal" {
-            "Menlo".into()
-        } else {
-            self.doc.settings.font_family.clone().into()
-        };
+        theme.font_family = self.doc.settings.font_family.clone().into();
         theme.font_size = px(self.doc.settings.font_size);
         for (input, zh, en) in [
             (&self.search, "搜索任务", "Search tasks"),
@@ -2005,20 +2035,22 @@ impl Workspace {
         let invalid_drop_line = drop_target
             .as_ref()
             .filter(|drop| drop.zone != TaskDropZone::Inside && !drop.valid);
-        let direct_children = self.doc.children(&id);
-        let child_count = direct_children.len();
-        let completed_children = direct_children
-            .iter()
-            .filter(|child| child.completed)
-            .count();
-        let children = direct_children
+        let children: Vec<_> = self
+            .doc
+            .children(&id)
             .into_iter()
-            .filter(|t| self.visible(t, cx))
-            .cloned()
-            .collect::<Vec<_>>();
+            .filter(|child| self.visible(child, cx))
+            .collect();
+        let child_count = children.len();
+        let completed_children = children.iter().filter(|child| child.completed).count();
+        let drop_mode = if self.page == Page::All {
+            TaskRowDropMode::NestOnly
+        } else {
+            TaskRowDropMode::ReorderAndNest
+        };
         let is_collapsed = self.collapsed.contains(&id);
         let show_children = !is_collapsed && !children.is_empty();
-        let branch_y = px(8.) + window.rem_size() * (0.875 * 1.45 / 2.);
+        let branch_y = px(8.) + window.rem_size() * (TASK_LINE_REM / 2.);
         let child_indent = px(TASK_CHECKBOX_SIZE + TASK_TITLE_GAP);
         let branch_width = child_indent - px(TASK_CHECKBOX_SIZE / 2. + TASK_CONNECTOR_GAP);
         let stem_top = branch_y + px(TASK_CHECKBOX_SIZE / 2. + TASK_CONNECTOR_GAP);
@@ -2061,12 +2093,7 @@ impl Workspace {
                             .border_t_2()
                             .on_drag_move(cx.listener(
                                 move |this, event: &DragMoveEvent<DragTask>, _, cx| {
-                                    this.update_task_drop_target(
-                                        &target,
-                                        TaskRowDropMode::ReorderAndNest,
-                                        event,
-                                        cx,
-                                    );
+                                    this.update_task_drop_target(&target, drop_mode, event, cx);
                                 },
                             ))
                             .on_click(cx.listener(move |this, event, window, cx| {
@@ -2119,7 +2146,7 @@ impl Workspace {
                                     .flex_col()
                                     .gap(px(3.))
                                     .child(
-                                        div()
+                                        optical_label()
                                             .w_full()
                                             .min_w_0()
                                             .whitespace_normal()
@@ -2167,7 +2194,7 @@ impl Workspace {
                                     div()
                                         .id(SharedString::from(format!("fold-{id}")))
                                         .flex_shrink_0()
-                                        .min_h(px(22.))
+                                        .h(rems(TASK_LINE_REM))
                                         .px(px(3.))
                                         .flex()
                                         .items_center()
@@ -2179,7 +2206,11 @@ impl Workspace {
                                         .tooltip(move |window, cx| {
                                             Tooltip::new(children_hint.clone()).build(window, cx)
                                         })
-                                        .child(format!("{completed_children}/{child_count}"))
+                                        .child(
+                                            optical_label().child(format!(
+                                                "{completed_children}/{child_count}"
+                                            )),
+                                        )
                                         .child(
                                             glyph(if is_collapsed {
                                                 IconName::ChevronRight
@@ -2277,11 +2308,16 @@ impl Workspace {
         ];
         let sidebar = div()
             .relative()
-            .w(px(if collapsed { SIDEBAR_RAIL_WIDTH } else { 204. }))
+            .w(px(if collapsed {
+                SIDEBAR_RAIL_WIDTH
+            } else {
+                SIDEBAR_WIDTH
+            }))
             .flex_shrink_0()
             .h_full()
             .flex()
             .flex_col()
+            .bg(p.sidebar)
             .when(!collapsed, |el| el.border_r_1().border_color(p.border))
             .px(px(if collapsed {
                 (SIDEBAR_RAIL_WIDTH - SIDEBAR_RAIL_BUTTON_SIZE) / 2.
@@ -2330,7 +2366,7 @@ impl Workspace {
                         .items_center()
                         .child(app_logo(p))
                         .child(
-                            div()
+                            sidebar_text_label()
                                 .text_size(px(15.))
                                 .font_weight(FontWeight::BOLD)
                                 .child(crate::APP_NAME),
@@ -2377,6 +2413,7 @@ impl Workspace {
                     .when(collapsed, |el| el.px_0().justify_center())
                     .rounded(px(6.))
                     .text_sm()
+                    .line_height(relative(1.25))
                     .cursor_pointer()
                     .bg(if active {
                         p.selected
@@ -2391,9 +2428,11 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(glyph(icon).with_size(px(if collapsed { 18. } else { 15. }))),
+                            .child(glyph(icon).with_size(px(SIDEBAR_ICON_SIZE))),
                     )
-                    .when(!collapsed, |el| el.child(self.t(zh, en).to_string()))
+                    .when(!collapsed, |el| {
+                        el.child(sidebar_text_label().child(self.t(zh, en).to_string()))
+                    })
                     .when(collapsed, |el| {
                         el.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                     })
@@ -2447,6 +2486,7 @@ impl Workspace {
                     .rounded_md()
                     .cursor_pointer()
                     .text_sm()
+                    .line_height(relative(1.25))
                     .bg(if active {
                         p.selected
                     } else {
@@ -2456,7 +2496,7 @@ impl Workspace {
                     .items_center()
                     .child(
                         div()
-                            .size(px(if collapsed { 8. } else { 6. }))
+                            .size(px(8.))
                             .flex_shrink_0()
                             .rounded_full()
                             .bg(Hsla::from(rgb(u32::from_str_radix(
@@ -2466,9 +2506,14 @@ impl Workspace {
                             .unwrap_or(0x888888)))),
                     )
                     .when(!collapsed, |el| {
-                        el.child(tag.name)
+                        el.child(optical_label().child(tag.name))
                             .child(div().flex_1())
-                            .child(div().text_xs().text_color(p.muted).child(count.to_string()))
+                            .child(
+                                optical_label()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .child(count.to_string()),
+                            )
                     })
                     .when(collapsed, |el| {
                         el.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
@@ -2502,6 +2547,7 @@ impl Workspace {
                     .flex_shrink_0()
                     .cursor_pointer()
                     .text_size(px(13.))
+                    .line_height(relative(1.25))
                     .text_color(if self.doc.settings.island_enabled {
                         p.accent
                     } else {
@@ -2514,21 +2560,17 @@ impl Workspace {
                     })
                     .hover(move |s| s.bg(p.hover))
                     .when(collapsed, |el| el.px_0().justify_center())
-                    .child(glyph(IconName::PanelBottom).with_size(px(if collapsed {
-                        18.
-                    } else {
-                        15.
-                    })))
+                    .child(glyph(IconName::PanelBottom).with_size(px(SIDEBAR_ICON_SIZE)))
                     .when(!collapsed, |el| {
-                        el.child("Island").child(div().flex_1()).child(
-                            div()
-                                .text_size(px(10.))
-                                .child(if self.doc.settings.island_enabled {
+                        el.child(sidebar_text_label().child("Island"))
+                            .child(div().flex_1())
+                            .child(sidebar_text_label().text_size(px(10.)).child(
+                                if self.doc.settings.island_enabled {
                                     "ON"
                                 } else {
                                     ""
-                                }),
-                        )
+                                },
+                            ))
                     })
                     .tooltip(|window, cx| Tooltip::new("Island · ⌘⇧I").build(window, cx))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))),
@@ -2556,18 +2598,15 @@ impl Workspace {
                     })
                     .flex_shrink_0()
                     .text_size(px(13.))
+                    .line_height(relative(1.25))
                     .text_color(if self.page == Page::Settings {
                         p.accent
                     } else {
                         p.muted
                     })
-                    .child(glyph(IconName::Settings2).with_size(px(if collapsed {
-                        18.
-                    } else {
-                        15.
-                    })))
+                    .child(glyph(IconName::Settings2).with_size(px(SIDEBAR_ICON_SIZE)))
                     .when(!collapsed, |el| {
-                        el.child(self.t("设置", "Settings").to_string())
+                        el.child(sidebar_text_label().child(self.t("设置", "Settings").to_string()))
                             .child(div().flex_1())
                     })
                     .when(collapsed, |el| {
@@ -2709,7 +2748,7 @@ impl Workspace {
             - px(if sidebar_collapsed {
                 SIDEBAR_RAIL_WIDTH
             } else {
-                204.
+                SIDEBAR_WIDTH
             });
         let compact = available_width < px(700.);
         let small_toolbar = available_width < px(280.);
@@ -2738,14 +2777,11 @@ impl Workspace {
         let (week_title, week_start_label, week_end_label) =
             week_labels(self.week, self.doc.settings.language == "en");
         let week_title_size = self.doc.settings.font_size;
+        let week_title_height = px((week_title_size * 1.45).max(28.));
         let mut week_range_size = week_title_size * 0.875;
         let text_width = |text: &str, font_size: f32, weight: FontWeight| {
             let mut style = window.text_style();
-            style.font_family = if self.doc.settings.theme == "terminal" {
-                "Menlo".into()
-            } else {
-                self.doc.settings.font_family.clone().into()
-            };
+            style.font_family = self.doc.settings.font_family.clone().into();
             style.font_weight = weight;
             f32::from(
                 window
@@ -2852,16 +2888,16 @@ impl Workspace {
                                 !sidebar_collapsed && (!compact || active_tag.is_some()),
                                 |el| {
                                     el.child(
-                                        div()
+                                        optical_label()
                                             .text_sm()
                                             .text_color(p.muted)
                                             .child(section.to_string()),
                                     )
-                                    .child(div().text_color(p.border).child("/"))
+                                    .child(optical_label().text_color(p.border).child("/"))
                                 },
                             )
                             .child(
-                                div()
+                                optical_label()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(heading.to_string()),
@@ -2970,6 +3006,7 @@ impl Workspace {
                                             self.t("上一周", "Previous week"),
                                             p,
                                         )
+                                        .h(week_title_height)
                                         .on_click(
                                             cx.listener(|this, _, window, cx| {
                                                 this.navigate(-1, window, cx)
@@ -2985,7 +3022,10 @@ impl Workspace {
                                             .child(
                                                 div()
                                                     .w_full()
-                                                    .text_center()
+                                                    .h(week_title_height)
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
                                                     .text_size(px(week_title_size))
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .child(week_title),
@@ -3009,6 +3049,7 @@ impl Workspace {
                                             self.t("下一周", "Next week"),
                                             p,
                                         )
+                                        .h(week_title_height)
                                         .on_click(
                                             cx.listener(|this, _, window, cx| {
                                                 this.navigate(1, window, cx)
@@ -3046,6 +3087,14 @@ impl Workspace {
                 },
             )
             .into_any_element()
+    }
+
+    fn task_list_padding(&self) -> Pixels {
+        px(if self.doc.settings.edge_to_edge {
+            QUADRANT_GAP
+        } else {
+            16.
+        })
     }
 
     fn board(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -3091,8 +3140,8 @@ impl Workspace {
             .h(size.height)
             .flex()
             .flex_col()
-            .gap_3()
-            .p_4()
+            .gap(px(QUADRANT_GAP))
+            .p(self.task_list_padding())
             .overflow_y_scroll()
             .when(cx.has_active_drag() && self.dragging_task.is_some(), |el| {
                 el.child(self.task_drag_hint(
@@ -3111,7 +3160,7 @@ impl Workspace {
         } else {
             for pair in [[0, 1], [2, 3]] {
                 board = board.child(
-                    div().flex().flex_shrink_0().gap_3().children(
+                    div().flex().flex_shrink_0().gap(px(QUADRANT_GAP)).children(
                         pair.into_iter()
                             .map(|q| self.quadrant(q, false, window, cx)),
                     ),
@@ -3175,7 +3224,7 @@ impl Workspace {
             .min_w_0()
             .flex()
             .flex_col()
-            .rounded(px(8.))
+            .rounded(px(6.))
             .border_1()
             .border_color(p.border)
             .bg(p.surface)
@@ -3443,8 +3492,7 @@ impl Workspace {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .p_5()
-            .gap_3();
+            .when(!self.doc.settings.edge_to_edge, |el| el.p_5().gap_3());
         let mut pinned = self
             .doc
             .tasks
@@ -3458,6 +3506,24 @@ impl Workspace {
             .cloned()
             .collect::<Vec<_>>();
         pinned.sort_by(order);
+        let mut overdue = self
+            .doc
+            .tasks
+            .iter()
+            .filter(|t| group(t) == Some(WeeklyGroup::Overdue) && self.visible(t, cx))
+            .cloned()
+            .collect::<Vec<_>>();
+        overdue.sort_by(order);
+        let mut unplanned = self
+            .doc
+            .tasks
+            .iter()
+            .filter(|task| group(task) == Some(WeeklyGroup::Unplanned) && self.visible(task, cx))
+            .cloned()
+            .collect::<Vec<_>>();
+        unplanned.sort_by(order);
+        let mut days = weekly_days(self.week, today, self.doc.settings.hide_completed).peekable();
+        let no_days = days.peek().is_none();
         if !pinned.is_empty() {
             body = body.child(
                 div()
@@ -3467,8 +3533,11 @@ impl Workspace {
                     .flex_shrink_0()
                     .gap_2()
                     .p_4()
-                    .rounded(px(8.))
-                    .border_1()
+                    .border_t_1()
+                    .when(
+                        no_days && overdue.is_empty() && unplanned.is_empty(),
+                        |el| el.border_b_1(),
+                    )
                     .border_color(p.border)
                     .bg(p.surface)
                     .child(
@@ -3494,21 +3563,13 @@ impl Workspace {
                     .child(self.weekly_pinned_rows(&pinned, window, cx)),
             );
         }
-        let mut overdue = self
-            .doc
-            .tasks
-            .iter()
-            .filter(|t| group(t) == Some(WeeklyGroup::Overdue) && self.visible(t, cx))
-            .cloned()
-            .collect::<Vec<_>>();
-        overdue.sort_by(order);
         if !overdue.is_empty() {
             body = body.child(
                 div()
                     .p_4()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(p.quadrant[0].opacity(0.4))
+                    .border_t_1()
+                    .when(no_days && unplanned.is_empty(), |el| el.border_b_1())
+                    .border_color(p.border)
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -3520,14 +3581,6 @@ impl Workspace {
                     .children(overdue.iter().map(|t| self.flat_row(t, window, cx))),
             );
         }
-        let mut unplanned = self
-            .doc
-            .tasks
-            .iter()
-            .filter(|task| group(task) == Some(WeeklyGroup::Unplanned) && self.visible(task, cx))
-            .cloned()
-            .collect::<Vec<_>>();
-        unplanned.sort_by(order);
         if !unplanned.is_empty() {
             body =
                 body.child(
@@ -3538,8 +3591,8 @@ impl Workspace {
                         .flex_shrink_0()
                         .gap_2()
                         .p_4()
-                        .rounded(px(8.))
-                        .border_1()
+                        .border_t_1()
+                        .when(no_days, |el| el.border_b_1())
                         .border_color(p.border)
                         .bg(p.surface)
                         .child(
@@ -3560,7 +3613,9 @@ impl Workspace {
                         )),
                 );
         }
-        for (offset, date) in weekly_days(self.week, today, self.doc.settings.hide_completed) {
+        while let Some((offset, date)) = days.next() {
+            let last_visible_day = days.peek().is_none();
+            let is_today = date == today;
             let mut tasks = self
                 .doc
                 .tasks
@@ -3583,15 +3638,11 @@ impl Workspace {
                     .flex_shrink_0()
                     .gap_2()
                     .p_4()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(if date == model::today() {
-                        p.accent
-                    } else {
-                        p.border
-                    })
+                    .border_t_1()
+                    .when(last_visible_day, |el| el.border_b_1())
+                    .border_color(p.border)
                     .bg(p.surface)
-                    .when(date < model::today() && container_drop.is_none(), |el| {
+                    .when(date < today && container_drop.is_none(), |el| {
                         el.opacity(0.5)
                     })
                     .on_drag_move(cx.listener(
@@ -3618,13 +3669,19 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .text_color(if date == model::today() {
-                                p.accent
-                            } else {
-                                p.muted
-                            })
+                            .text_color(if is_today { p.accent } else { p.muted })
                             .child(date.format("%m.%d").to_string())
-                            .child(self.weekday(date)),
+                            .child(self.weekday(date))
+                            .when(is_today, |el| {
+                                el.child(
+                                    div()
+                                        .px_2()
+                                        .rounded_full()
+                                        .bg(p.accent.opacity(0.12))
+                                        .text_xs()
+                                        .child(self.t("今天", "Today").to_owned()),
+                                )
+                            }),
                     )
                     .child(
                         self.weekly_rows(&tasks, window, cx)
@@ -3759,7 +3816,7 @@ impl Workspace {
                     .flex_col()
                     .gap(px(3.))
                     .child(
-                        div()
+                        optical_label()
                             .text_sm()
                             .line_height(relative(1.45))
                             .whitespace_normal()
@@ -3770,11 +3827,16 @@ impl Workspace {
             )
             .child(
                 div()
-                    .size_2()
-                    .mt(px(6.))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(p.quadrant[task.quadrant()]),
+                    .h(rems(TASK_LINE_REM))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .size_2()
+                            .rounded_full()
+                            .bg(p.quadrant[task.quadrant()]),
+                    ),
             )
             .when_some(drop_inside, |el, drop| {
                 el.child(self.task_drop_badge(drop, p, &format!("flat-{id}")))
@@ -3816,26 +3878,20 @@ impl Render for Workspace {
             Page::Notes => self.notes_view(window, cx),
             Page::Settings => self.settings_view(window, cx),
             Page::All => {
-                let tasks = self
-                    .doc
-                    .tasks
-                    .iter()
-                    .filter(|t| self.visible(t, cx))
-                    .cloned()
-                    .collect::<Vec<_>>();
-                // Search results include matching descendants independently.
+                let tasks =
+                    filtered_tree_roots(self.doc.tasks.iter().filter(|t| self.visible(t, cx)));
                 let mut list = div()
                     .id("all-scroll")
                     .relative()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .p_5()
+                    .p(self.task_list_padding())
                     .flex()
                     .flex_col()
-                    .gap_3();
+                    .gap(px(3.));
                 for task in tasks.iter().filter(|task| !self.grouped_as_completed(task)) {
-                    list = list.child(self.flat_row(task, window, cx));
+                    list = list.child(self.row(task, 0, window, cx));
                 }
                 let completed = tasks
                     .iter()
@@ -3844,7 +3900,7 @@ impl Render for Workspace {
                 if completed > 0 {
                     list = list.child(self.completed_heading(completed, p));
                     for task in tasks.iter().filter(|task| self.grouped_as_completed(task)) {
-                        list = list.child(self.flat_row(task, window, cx));
+                        list = list.child(self.row(task, 0, window, cx));
                     }
                 }
                 if tasks.is_empty() {
@@ -3880,13 +3936,8 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(p.bg)
             .text_color(p.text)
-            .font_family(if self.doc.settings.theme == "terminal" {
-                "Menlo".into()
-            } else {
-                self.doc.settings.font_family.clone()
-            })
+            .font_family(self.doc.settings.font_family.clone())
             .text_size(px(self.doc.settings.font_size))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
@@ -3997,8 +4048,6 @@ impl Render for Workspace {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    // Extend the original sidebar tint across the whole workspace.
-                    .bg(p.panel)
                     .child(self.sidebar(narrow || self.doc.settings.sidebar_collapsed, window, cx))
                     .child(
                         div()
@@ -4075,10 +4124,10 @@ impl Render for Workspace {
                         .occlude()
                         .child(
                             div()
-                                .w(px(204.))
+                                .w(px(SIDEBAR_WIDTH))
                                 .flex_shrink_0()
                                 .h_full()
-                                .bg(Hsla { a: 1., ..p.bg })
+                                .bg(Hsla { a: 1., ..p.sidebar })
                                 .child(self.sidebar(false, window, cx)),
                         )
                         .child(div().id("dismiss-sidebar").flex_1().h_full().on_click(
@@ -4292,15 +4341,30 @@ impl Render for Workspace {
                     ),
             );
         }
-        self.window_background_layer()
+        let sidebar_width = if narrow || self.doc.settings.sidebar_collapsed {
+            SIDEBAR_RAIL_WIDTH
+        } else {
+            SIDEBAR_WIDTH
+        };
+        self.window_background_layer(p, px(sidebar_width))
             .child(root.relative())
             .children(self.confetti.overlay(window, p))
     }
 }
 
 impl Workspace {
-    fn window_background_layer(&self) -> Div {
-        let mut outer = div().relative().size_full().overflow_hidden();
+    fn window_background_layer(&self, p: Palette, content_left: Pixels) -> Div {
+        // Paint only behind the content. A second tint under the translucent
+        // sidebar would compound its alpha and make the sidebar nearly opaque.
+        let mut outer = div().relative().size_full().overflow_hidden().child(
+            div()
+                .absolute()
+                .left(content_left)
+                .top_0()
+                .right_0()
+                .bottom_0()
+                .bg(p.bg),
+        );
         if let Some(path) = &self.background_render {
             let fit = match self.doc.settings.background_fill.as_str() {
                 "fit" => ObjectFit::Contain,
@@ -4349,12 +4413,24 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::{
-        TaskDropZone, WeeklyGroup, drop_zone, matches_tag_week, week_completion, week_labels,
-        weekly_days, weekly_group, weekly_order,
+        TaskDropZone, WeeklyGroup, drag_preview_adjustment, drop_zone, matches_tag_week,
+        week_completion, week_labels, weekly_days, weekly_group, weekly_order,
     };
     use crate::model::{Document, Task};
     use chrono::{Duration, Local, NaiveDate, TimeZone, Utc};
-    use gpui::px;
+    use gpui::{point, px};
+
+    #[test]
+    fn drag_preview_keeps_the_pointer_grip_and_clamps_only_outside_the_preview() {
+        assert_eq!(
+            drag_preview_adjustment(point(px(40.), px(20.))),
+            point(px(0.), px(0.))
+        );
+        assert_eq!(
+            drag_preview_adjustment(point(px(300.), px(80.))),
+            point(px(41.), px(17.))
+        );
+    }
 
     #[test]
     fn task_rows_expose_edges_for_reordering_and_middle_for_nesting() {
@@ -4712,6 +4788,29 @@ mod tests {
             weekly_group(&task, week, today, false),
             Some(WeeklyGroup::Unplanned)
         );
+    }
+
+    #[test]
+    fn tag_tree_roots_keep_independent_matches_when_an_ancestor_is_filtered_out() {
+        let tasks = [
+            ("leaf", Some("child")),
+            ("parent", None),
+            ("child", Some("parent")),
+        ]
+        .map(|(id, parent)| Task {
+            id: id.into(),
+            parent_id: parent.map(str::to_owned),
+            ..Default::default()
+        });
+        let roots = |hidden: &str| {
+            super::filtered_tree_roots(tasks.iter().filter(|t| t.id != hidden))
+                .into_iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(roots(""), ["parent"]);
+        assert_eq!(roots("parent"), ["child"]);
+        assert_eq!(roots("child"), ["leaf", "parent"]);
     }
 
     #[test]

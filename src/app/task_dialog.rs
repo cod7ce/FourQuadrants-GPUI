@@ -122,13 +122,8 @@ impl Render for TaskDialog {
                 .size_full()
                 .flex()
                 .flex_col()
-                .bg(p.bg)
                 .text_color(p.text)
-                .font_family(if self.settings.theme == "terminal" {
-                    "Menlo".into()
-                } else {
-                    self.settings.font_family.clone()
-                })
+                .font_family(self.settings.font_family.clone())
                 .text_size(px(self.settings.font_size))
                 .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
                 .on_action(cx.listener(|this, _: &CloseTaskWindow, window, cx| {
@@ -216,7 +211,7 @@ impl Render for TaskDialog {
                 .child(content);
         workspace
             .read(cx)
-            .window_background_layer()
+            .window_background_layer(p, px(0.))
             .child(root.relative())
             .children(workspace.read(cx).confetti.overlay(window, p))
     }
