@@ -44,7 +44,7 @@ impl Palette {
         } else {
             color(0xffffff)
         };
-        let glass = dark && settings.glass;
+        let glass = settings.glass;
         // The palette's darkest panel is nearly black, and most light panels are
         // white. Use the chromatic surface colors for large workspace panels.
         let panel = if dark {
@@ -54,7 +54,7 @@ impl Palette {
         };
         let subtle = foreground.opacity(if dark { 0.025 } else { 0.018 });
         Self {
-            // Keep the content more opaque than the sidebar in dark glass mode.
+            // Match the configured glass opacity in both light and dark modes.
             bg: color(colors.surface).opacity(if glass { 0.94 } else { 1. }),
             panel: if glass {
                 foreground.opacity(0.045)
@@ -161,7 +161,7 @@ mod tests {
                         let colors = theme.colors(dark);
                         let p = Palette::new(&s, system);
                         assert_eq!(p.dark, dark);
-                        if dark && glass {
+                        if glass {
                             assert_eq!((p.sidebar.a, p.bg.a), (0.94, 0.94));
                         } else {
                             assert_eq!((p.sidebar.a, p.bg.a), (1., 1.));
@@ -171,7 +171,7 @@ mod tests {
                         if dark {
                             assert_eq!(sidebar, Hsla::from(rgb(colors.solid)));
                         }
-                        if dark && glass {
+                        if glass {
                             assert!(p.bg.a + p.panel.a < 1.);
                         } else {
                             assert_eq!(p.panel, sidebar);

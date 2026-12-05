@@ -223,7 +223,7 @@ pub fn configure_window_material(
     #[cfg(target_os = "macos")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let glass = settings.glass && crate::theme::Palette::is_dark(settings, window.appearance());
+        let glass = settings.glass;
         window.set_background_appearance(if glass {
             gpui::WindowBackgroundAppearance::Transparent
         } else {

@@ -678,7 +678,7 @@ impl Workspace {
                             .appearance(false)
                             .disabled(self.note_editor.loading)
                             .h_full()
-                            .text_size(px(self.doc.settings.font_size.max(14.))),
+                            .text_size(px(self.font_size)),
                     ),
             )
         }

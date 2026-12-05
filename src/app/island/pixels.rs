@@ -2,7 +2,7 @@ use super::*;
 
 const REACTION: TimeDuration = TimeDuration::from_millis(640);
 pub(super) const JUGGLE_DURATION: TimeDuration = TimeDuration::from_millis(2400);
-const CAP_SLOT_WIDTH: f32 = 36.;
+pub(super) const MASCOT_WIDTH: f32 = 30.;
 const CAP_OUTER_INSET: f32 = 3.;
 
 // Original monochrome mascot, with a separate app-icon ball at its feet.
@@ -113,9 +113,10 @@ fn sprite(
                 2 | 3 => 2.,
                 _ => 0.,
             };
+            let scale = (f32::from(bounds.size.height) / 24.).min(1.);
             let origin = point(
-                bounds.left() + px(CAP_OUTER_INSET),
-                bounds.top() + px(3. - hop),
+                bounds.left() + px(CAP_OUTER_INSET * scale),
+                bounds.top() + px((3. - hop) * scale),
             );
             let playing = juggle.is_some_and(|progress| progress < 1.);
             let opacity = if empty && !celebrating && !playing {
@@ -150,7 +151,7 @@ fn sprite(
                                 } else {
                                     0.
                                 },
-                            2.,
+                            2. * scale,
                             color.opacity(opacity),
                         );
                     }
@@ -159,25 +160,25 @@ fn sprite(
             if celebrating {
                 // Happy, upturned eyes and a small smile.
                 for (x, y) in [(2., 4.), (3., 3.), (5., 3.), (6., 4.), (4., 6.)] {
-                    cell(window, origin, x, y, 2., black());
+                    cell(window, origin, x, y, 2. * scale, black());
                 }
                 if (1..6).contains(&frame) {
                     for (x, y) in [(0., 2.), (11., 4.), (10., 0.)] {
-                        cell(window, bounds.origin, x, y, 2., p.quadrant[2]);
+                        cell(window, bounds.origin, x, y, 2. * scale, p.quadrant[2]);
                     }
                 }
             } else {
                 let blink = (empty && !playing) || frame == 3;
                 for x in [2., 5.] {
-                    cell(window, origin, x, 4., 2., black());
+                    cell(window, origin, x, 4., 2. * scale, black());
                     if !blink {
-                        cell(window, origin, x, 5., 2., black());
+                        cell(window, origin, x, 5., 2. * scale, black());
                     }
                 }
             }
             let ball_origin = point(
-                bounds.left() + px(pose.ball_x),
-                bounds.top() + px(pose.ball_y),
+                bounds.left() + px(pose.ball_x * scale),
+                bounds.top() + px(pose.ball_y * scale),
             );
             // Quarter turns imply spin without blurred transforms. The muted
             // white backing and cross rotate together with the colored core.
@@ -196,18 +197,19 @@ fn sprite(
                         ball_origin,
                         x as f32,
                         y as f32,
-                        1.,
+                        scale,
                         color.opacity(opacity),
                     );
                 }
             }
         },
     )
-    .w(px(CAP_SLOT_WIDTH))
-    .h(px(24.))
+    .w(px(MASCOT_WIDTH))
+    .h_full()
 }
 
 pub(super) fn mascot(
+    height: Pixels,
     empty: bool,
     celebrating: bool,
     generation: u64,
@@ -215,7 +217,7 @@ pub(super) fn mascot(
     motion: bool,
     p: Palette,
 ) -> AnyElement {
-    let view = div().w(px(CAP_SLOT_WIDTH)).h(px(24.)).flex_shrink_0();
+    let view = div().w(px(MASCOT_WIDTH)).h(height).flex_shrink_0();
     if let Some(juggle_generation) = juggle_generation.filter(|_| motion) {
         view.with_animation(
             ("island-pixel-juggle", juggle_generation),
@@ -263,17 +265,22 @@ fn label(count: usize, celebrating: bool) -> String {
     }
 }
 
+fn digit_width(glyphs: usize) -> Pixels {
+    px((glyphs * 8 - 2) as f32)
+}
+
+pub(super) fn counter_slot_width(count: usize) -> Pixels {
+    // Reserve two glyphs for the +1 celebration even when only one digit is shown.
+    digit_width(if count > 99 { 3 } else { 2 })
+}
+
 fn digits(text: String, progress: f32, color: Hsla) -> impl IntoElement {
+    let width = digit_width(text.len());
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
-            let width = text.len() as f32 * 8. - 2.;
             let lift = if progress < 0.5 { 1. } else { 0. };
-            // Mirror the mascot's visible left edge, including for wider counts.
-            let origin = point(
-                bounds.right() - px(CAP_OUTER_INSET + width),
-                bounds.center().y - px(5. + lift),
-            );
+            let origin = point(bounds.left(), bounds.center().y - px(5. + lift));
             for (index, character) in text.bytes().enumerate() {
                 for (y, row) in digit(character).iter().enumerate() {
                     for x in 0..3 {
@@ -285,7 +292,7 @@ fn digits(text: String, progress: f32, color: Hsla) -> impl IntoElement {
             }
         },
     )
-    .w(px(CAP_SLOT_WIDTH))
+    .w(width)
     .h(px(20.))
 }
 
@@ -296,8 +303,7 @@ pub(super) fn counter(
     motion: bool,
     p: Palette,
 ) -> AnyElement {
-    // At most three glyphs (`99+`): large counts cannot cover the camera or
-    // widen the Island. The parent tooltip retains the full numeric value.
+    // The parent tooltip retains the full numeric value behind `99+`.
     let text = label(count, celebrating);
     let color = if celebrating {
         p.accent
@@ -306,7 +312,7 @@ pub(super) fn counter(
     } else {
         p.text
     };
-    let view = div().w(px(CAP_SLOT_WIDTH)).h(px(20.)).flex_shrink_0();
+    let view = div().w(digit_width(text.len())).h(px(20.)).flex_shrink_0();
     if motion && generation > 0 {
         view.with_animation(
             ("island-pixel-counter", generation),
@@ -359,9 +365,9 @@ mod tests {
         for step in 0..=160 {
             let pose = juggle_pose(step as f32 / 160.);
             assert!((20. ..=22.).contains(&pose.ball_x));
-            assert!(pose.ball_x + 7. <= 36.);
+            assert!(pose.ball_x + 7. <= super::MASCOT_WIDTH);
             assert!(pose.ball_y >= 0. && pose.ball_y + 7. <= 24.);
-            assert!(3. + (8 + pose.reach) as f32 * 2. <= 36.);
+            assert!(3. + (8 + pose.reach) as f32 * 2. <= super::MASCOT_WIDTH);
             lifted |= pose.ball_y < 16.;
             extended |= pose.reach > 0;
         }

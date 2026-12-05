@@ -11,6 +11,8 @@ use gpui_component_assets::Assets as ComponentAssets;
 use std::borrow::Cow;
 
 const APP_NAME: &str = "肆 · ONES";
+// Window-local center of the native 14-point traffic lights and titlebar controls.
+const TITLEBAR_CONTROL_CENTER_Y: f32 = 19.;
 
 actions!(application, [Quit, CloseWindow]);
 
@@ -183,7 +185,7 @@ fn init_menu_commands(cx: &mut App) {
             ("cmd-1", MenuCommand::ShowBoard),
             ("cmd-2", MenuCommand::ShowAgenda),
             ("cmd-3", MenuCommand::ShowCalendar),
-            ("cmd-/", MenuCommand::ShowNotes),
+            ("cmd-4", MenuCommand::ShowNotes),
         ]
         .map(|(key, command)| KeyBinding::new(key, command, Some("NativeMenu"))),
     );
@@ -337,7 +339,7 @@ fn cli() -> anyhow::Result<()> {
             KeyBinding::new("cmd-1", ShowBoard, Some("Workspace")),
             KeyBinding::new("cmd-2", ShowAgenda, Some("Workspace")),
             KeyBinding::new("cmd-3", ShowCalendar, Some("Workspace")),
-            KeyBinding::new("cmd-/", ShowNotes, Some("Workspace")),
+            KeyBinding::new("cmd-4", ShowNotes, Some("Workspace")),
             KeyBinding::new("cmd-shift-v", PasteTask, Some("Workspace")),
             KeyBinding::new("cmd-=", IncreaseFont, Some("Workspace")),
             KeyBinding::new("cmd-+", IncreaseFont, Some("Workspace")),
@@ -363,7 +365,7 @@ fn cli() -> anyhow::Result<()> {
             KeyBinding::new("cmd-1", ShowBoard, Some("TaskDialog")),
             KeyBinding::new("cmd-2", ShowAgenda, Some("TaskDialog")),
             KeyBinding::new("cmd-3", ShowCalendar, Some("TaskDialog")),
-            KeyBinding::new("cmd-/", ShowNotes, Some("TaskDialog")),
+            KeyBinding::new("cmd-4", ShowNotes, Some("TaskDialog")),
             KeyBinding::new("cmd-=", IncreaseFont, Some("TaskDialog")),
             KeyBinding::new("cmd-+", IncreaseFont, Some("TaskDialog")),
             KeyBinding::new("cmd--", DecreaseFont, Some("TaskDialog")),
@@ -440,7 +442,10 @@ fn cli() -> anyhow::Result<()> {
                 titlebar: Some(TitlebarOptions {
                     title: Some(APP_NAME.into()),
                     appears_transparent: true,
-                    traffic_light_position: Some(point(px(16.), px(12.))),
+                    traffic_light_position: Some(point(
+                        px(16.),
+                        px(TITLEBAR_CONTROL_CENTER_Y - 7.),
+                    )),
                 }),
                 window_min_size: Some(size(px(520.), px(560.))),
                 window_background: WindowBackgroundAppearance::Transparent,

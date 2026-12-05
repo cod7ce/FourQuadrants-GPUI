@@ -123,8 +123,7 @@ impl Render for TaskDialog {
                 .flex()
                 .flex_col()
                 .text_color(p.text)
-                .font_family(self.settings.font_family.clone())
-                .text_size(px(self.settings.font_size))
+                .text_size(px(workspace.read(cx).font_size))
                 .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
                 .on_action(cx.listener(|this, _: &CloseTaskWindow, window, cx| {
                     this.workspace

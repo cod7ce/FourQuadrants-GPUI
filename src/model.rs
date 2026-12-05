@@ -337,8 +337,6 @@ pub struct Settings {
     pub workspace_theme: WorkspaceTheme,
     /// zh | en
     pub language: String,
-    pub font_size: f32,
-    pub font_family: String,
     pub show_inbox: bool,
     pub hide_completed: bool,
     pub task_confetti: bool,
@@ -366,8 +364,6 @@ impl Default for Settings {
             theme: "system".to_string(),
             workspace_theme: WorkspaceTheme::Default,
             language: "zh".to_string(),
-            font_size: 14.0,
-            font_family: String::new(),
             show_inbox: true,
             hide_completed: false,
             task_confetti: true,
@@ -411,10 +407,7 @@ impl<'de> Deserialize<'de> for Settings {
         let named = match s.theme.as_str() {
             "ocean" => Some(WorkspaceTheme::Harbor),
             "forest" => Some(WorkspaceTheme::Moss),
-            "terminal" => {
-                s.font_family = "Menlo".into();
-                Some(WorkspaceTheme::Ink)
-            }
+            "terminal" => Some(WorkspaceTheme::Ink),
             _ => None,
         };
         if let Some(theme) = named {
@@ -1572,10 +1565,6 @@ impl Settings {
             matches!(self.language.as_str(), "zh" | "en"),
             "unsupported language {}",
             self.language
-        );
-        ensure!(
-            self.font_size.is_finite() && self.font_size > 0.0,
-            "fontSize must be a positive finite number"
         );
         ensure!(
             self.background_opacity.is_finite() && (0.0..=1.0).contains(&self.background_opacity),
@@ -3213,17 +3202,20 @@ mod tests {
             ("forest", WorkspaceTheme::Moss),
             ("terminal", WorkspaceTheme::Ink),
         ] {
-            let settings: Settings = serde_json::from_value(json!({"theme":old,"fontFamily":"Custom","language":"en","glass":true,"windowEffects":{"transparency":0.0,"blurRadius":56},"appearance":{"hue":45,"accentHex":"#abcdef"}})).unwrap();
+            let settings: Settings = serde_json::from_value(json!({"theme":old,"fontFamily":"Custom","fontSize":22,"language":"en","glass":true,"windowEffects":{"transparency":0.0,"blurRadius":56},"appearance":{"hue":45,"accentHex":"#abcdef"}})).unwrap();
             assert_eq!(settings.workspace_theme, expected);
             assert_eq!(settings.theme, "dark");
-            assert_eq!(
-                settings.font_family,
-                if old == "terminal" { "Menlo" } else { "Custom" }
-            );
             assert_eq!(settings.language, "en");
             assert!(!settings.glass);
             let serialized = serde_json::to_value(&settings).unwrap();
-            for obsolete in ["appearance", "accentHex", "windowEffects", "opacity"] {
+            for obsolete in [
+                "appearance",
+                "accentHex",
+                "windowEffects",
+                "opacity",
+                "fontFamily",
+                "fontSize",
+            ] {
                 assert!(serialized.get(obsolete).is_none());
             }
             assert_eq!(

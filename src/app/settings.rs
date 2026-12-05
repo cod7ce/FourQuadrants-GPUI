@@ -229,8 +229,6 @@ impl SettingsTab {
 
 pub struct SettingsEditor {
     active_tab: SettingsTab,
-    font_family: Entity<InputState>,
-    font_size: SliderField,
     background_opacity: SliderField,
     background_blur: SliderField,
     background_scrim: SliderField,
@@ -261,17 +259,9 @@ impl SettingsEditor {
         let s = &doc.settings;
         Self {
             active_tab: SettingsTab::default(),
-            font_family: field(
-                s.font_family.clone(),
-                theme::tr(s, "系统默认", "System font"),
-                false,
-                window,
-                cx,
-            ),
-            font_size: NumberSetting::FontSize.slider(s, cx),
-            background_opacity: NumberSetting::BackgroundOpacity.slider(s, cx),
-            background_blur: NumberSetting::BackgroundBlur.slider(s, cx),
-            background_scrim: NumberSetting::BackgroundScrim.slider(s, cx),
+            background_opacity: BackgroundSetting::Opacity.slider(s, cx),
+            background_blur: BackgroundSetting::Blur.slider(s, cx),
+            background_scrim: BackgroundSetting::Scrim.slider(s, cx),
             tag_name: field("", theme::tr(s, "标签名称", "Tag name"), false, window, cx),
             tag_color: field("#8B7DD8", "#RRGGBB", false, window, cx),
             selected_tag: None,
@@ -309,7 +299,6 @@ impl SettingsEditor {
 
     fn inputs(&self) -> Vec<Entity<InputState>> {
         vec![
-            self.font_family.clone(),
             self.tag_name.clone(),
             self.tag_color.clone(),
             self.rule_name.clone(),
@@ -318,18 +307,11 @@ impl SettingsEditor {
         ]
     }
 
-    fn appearance_sliders(&self) -> [(NumberSetting, SliderField); 4] {
+    fn appearance_sliders(&self) -> [(BackgroundSetting, SliderField); 3] {
         [
-            (NumberSetting::FontSize, self.font_size.clone()),
-            (
-                NumberSetting::BackgroundOpacity,
-                self.background_opacity.clone(),
-            ),
-            (NumberSetting::BackgroundBlur, self.background_blur.clone()),
-            (
-                NumberSetting::BackgroundScrim,
-                self.background_scrim.clone(),
-            ),
+            (BackgroundSetting::Opacity, self.background_opacity.clone()),
+            (BackgroundSetting::Blur, self.background_blur.clone()),
+            (BackgroundSetting::Scrim, self.background_scrim.clone()),
         ]
     }
 
@@ -338,7 +320,6 @@ impl SettingsEditor {
         let new = &doc.settings;
         if old.language != new.language {
             for (input, zh, en) in [
-                (&self.font_family, "系统默认", "System font"),
                 (&self.tag_name, "标签名称", "Tag name"),
                 (&self.rule_name, "规则名称", "Rule name"),
                 (&self.rule_pattern, "正则表达式", "Regular expression"),
@@ -348,9 +329,6 @@ impl SettingsEditor {
                     input.set_placeholder(theme::tr(new, zh, en), window, cx);
                 });
             }
-        }
-        if old.font_family != new.font_family {
-            set_input(&self.font_family, new.font_family.clone(), window, cx);
         }
         if old.builtin_parse_tag_name != new.builtin_parse_tag_name {
             self.builtin_tag = new.builtin_parse_tag_name.clone();
@@ -683,17 +661,16 @@ fn color_hex(value: &str) -> Result<u32> {
 }
 
 #[derive(Clone, Copy)]
-enum NumberSetting {
-    FontSize,
-    BackgroundOpacity,
-    BackgroundBlur,
-    BackgroundScrim,
+enum BackgroundSetting {
+    Opacity,
+    Blur,
+    Scrim,
 }
-impl NumberSetting {
+impl BackgroundSetting {
     fn unit(self) -> &'static str {
         match self {
-            Self::FontSize | Self::BackgroundBlur => "px",
-            Self::BackgroundOpacity | Self::BackgroundScrim => "%",
+            Self::Blur => "px",
+            Self::Opacity | Self::Scrim => "%",
         }
     }
     fn slider(self, settings: &Settings, cx: &mut App) -> SliderField {
@@ -701,26 +678,23 @@ impl NumberSetting {
     }
     fn limits(self) -> (f32, f32, f32) {
         match self {
-            Self::FontSize => (10., 28., 1.),
-            Self::BackgroundOpacity => (0., 100., 5.),
-            Self::BackgroundBlur => (0., 40., 2.),
-            Self::BackgroundScrim => (0., 100., 5.),
+            Self::Opacity => (0., 100., 5.),
+            Self::Blur => (0., 40., 2.),
+            Self::Scrim => (0., 100., 5.),
         }
     }
     fn current(self, s: &Settings) -> f32 {
         match self {
-            Self::FontSize => s.font_size,
-            Self::BackgroundOpacity => s.background_opacity * 100.,
-            Self::BackgroundBlur => s.background_blur,
-            Self::BackgroundScrim => s.background_scrim * 100.,
+            Self::Opacity => s.background_opacity * 100.,
+            Self::Blur => s.background_blur,
+            Self::Scrim => s.background_scrim * 100.,
         }
     }
     fn write(self, s: &mut Settings, value: f32) {
         match self {
-            Self::FontSize => s.font_size = value,
-            Self::BackgroundOpacity => s.background_opacity = value / 100.,
-            Self::BackgroundBlur => s.background_blur = value,
-            Self::BackgroundScrim => s.background_scrim = value / 100.,
+            Self::Opacity => s.background_opacity = value / 100.,
+            Self::Blur => s.background_blur = value,
+            Self::Scrim => s.background_scrim = value / 100.,
         }
     }
 }
@@ -728,7 +702,7 @@ impl NumberSetting {
 impl Workspace {
     fn settings_number(
         &self,
-        kind: NumberSetting,
+        kind: BackgroundSetting,
         label: &str,
         state: &SliderField,
         p: Palette,
@@ -1074,14 +1048,7 @@ impl Workspace {
         let s = self.doc.settings.clone();
         self.refresh_rule_preview(&s, window, cx);
         let active_tab = self.settings_editor.active_tab;
-        let mut tabs = div()
-            .flex()
-            .flex_wrap()
-            .flex_shrink_0()
-            .gap_1()
-            .pb_3()
-            .border_b_1()
-            .border_color(p.border);
+        let mut tabs = div().flex().flex_wrap().flex_shrink_0().gap_1().pb_3();
         for (tab, zh, en) in [
             (SettingsTab::Appearance, "外观", "Appearance"),
             (SettingsTab::Window, "窗口", "Window"),
@@ -1286,35 +1253,6 @@ impl Workspace {
                 })),
             );
         }
-        let mut fonts = div().flex().flex_wrap().gap_2();
-        for (id, label, family) in [
-            ("system", "系统 / System", ".SystemUIFont"),
-            ("pingfang", "苹方", "PingFang SC"),
-            ("mono", "Menlo", "Menlo"),
-        ] {
-            fonts = fonts.child(
-                chip(SharedString::from(format!("settings-font-{id}")), label, p)
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(if s.font_family == family {
-                        p.selected
-                    } else {
-                        p.subtle
-                    })
-                    .text_color(if s.font_family == family {
-                        p.accent
-                    } else {
-                        p.text
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.change(cx, |doc| {
-                            doc.settings.font_family = family.into();
-                            Ok(())
-                        });
-                        this.apply_theme(window, cx);
-                    })),
-            );
-        }
         section(
             self.t("工作区主题", "Workspace theme"),
             self.t(
@@ -1355,47 +1293,6 @@ impl Workspace {
                 .flex()
                 .flex_wrap()
                 .gap_4()
-                .items_end()
-                .child(labeled(
-                    self.t("字体名称", "Font family"),
-                    &self.settings_editor.font_family,
-                    p,
-                ))
-                .child(
-                    chip(
-                        "settings-save-font",
-                        self.t("应用字体", "Apply font").to_owned(),
-                        p,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let font = input_text(&this.settings_editor.font_family, cx)
-                            .trim()
-                            .to_owned();
-                        this.change(cx, |doc| {
-                            doc.settings.font_family = if font.is_empty() {
-                                ".SystemUIFont".into()
-                            } else {
-                                font
-                            };
-                            Ok(())
-                        });
-                        this.apply_theme(window, cx);
-                    })),
-                )
-                .child(self.settings_number(
-                    NumberSetting::FontSize,
-                    self.t("字号", "Font size"),
-                    &self.settings_editor.font_size,
-                    p,
-                    cx,
-                )),
-        )
-        .child(fonts)
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_4()
                 .pt_4()
                 .border_t_1()
                 .border_color(p.border)
@@ -1431,8 +1328,8 @@ impl Workspace {
         section(
             self.t("窗口", "Window"),
             self.t(
-                "玻璃效果仅在深色模式下生效。",
-                "Glass is available in dark mode.",
+                "使用半透明背景和轻微的窗后模糊效果。",
+                "Use translucent backgrounds with subtle backdrop blur.",
             ),
             p,
         )
@@ -1440,7 +1337,7 @@ impl Workspace {
             Switch::new("settings-glass")
                 .small()
                 .checked(s.glass)
-                .label(self.t("深色玻璃效果", "Dark glass effect").to_owned())
+                .label(self.t("玻璃效果", "Glass effect").to_owned())
                 .on_click(cx.listener(|this, value: &bool, window, cx| {
                     this.change(cx, |doc| {
                         doc.settings.glass = *value;
@@ -1558,21 +1455,21 @@ impl Workspace {
                 .flex_wrap()
                 .gap_4()
                 .child(self.settings_number(
-                    NumberSetting::BackgroundOpacity,
+                    BackgroundSetting::Opacity,
                     self.t("图片不透明度", "Image opacity"),
                     &self.settings_editor.background_opacity,
                     p,
                     cx,
                 ))
                 .child(self.settings_number(
-                    NumberSetting::BackgroundBlur,
+                    BackgroundSetting::Blur,
                     self.t("图片模糊半径", "Image blur radius"),
                     &self.settings_editor.background_blur,
                     p,
                     cx,
                 ))
                 .child(self.settings_number(
-                    NumberSetting::BackgroundScrim,
+                    BackgroundSetting::Scrim,
                     self.t("遮罩强度", "Scrim strength"),
                     &self.settings_editor.background_scrim,
                     p,

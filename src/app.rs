@@ -28,6 +28,7 @@ use gpui_component::{
 use settings::SettingsEditor;
 use std::{collections::HashSet, path::PathBuf};
 
+const DEFAULT_FONT_SIZE: f32 = 14.;
 const SIDEBAR_RAIL_WIDTH: f32 = 44.;
 const SIDEBAR_WIDTH: f32 = 204.;
 
@@ -228,6 +229,7 @@ fn start_task_drag(
 }
 
 pub struct Workspace {
+    font_size: f32,
     pub doc: Document,
     pub store: Store,
     pub page: Page,
@@ -391,7 +393,6 @@ fn sidebar_button(
         id,
         label,
         Palette {
-            muted: if expanded { p.text } else { p.muted },
             hover: p.text.opacity(0.1),
             ..p
         },
@@ -402,7 +403,11 @@ fn sidebar_button(
         SIDEBAR_RAIL_BUTTON_SIZE
     }))
     .rounded(px(6.))
-    .child(Icon::new(SidebarToggle).with_size(px(SIDEBAR_ICON_SIZE)))
+    .child(
+        Icon::new(SidebarToggle)
+            .with_size(px(SIDEBAR_ICON_SIZE))
+            .when(expanded, |icon| icon.text_color(p.muted)),
+    )
 }
 
 pub fn glyph(icon: impl Into<Icon>) -> Icon {
@@ -416,7 +421,7 @@ fn optical_label() -> Div {
 }
 
 fn sidebar_text_label() -> Div {
-    div().relative().top(px(2.))
+    div().line_height(px(18.))
 }
 
 fn metadata_item(window: &Window, icon: IconName, text: impl Into<SharedString>) -> Div {
@@ -802,6 +807,7 @@ impl Workspace {
         cx.on_release(|_, _| crate::native::updater_workspace_closed())
             .detach();
         let mut workspace = Self {
+            font_size: DEFAULT_FONT_SIZE,
             doc,
             store,
             page: Page::Board,
@@ -927,20 +933,19 @@ impl Workspace {
         cx.notify();
     }
 
-    fn resize_font(&mut self, delta: f32, window: &mut Window, cx: &mut Context<Self>) {
-        self.change(cx, |doc| {
-            doc.settings.font_size = if delta == 0. {
-                14.
-            } else {
-                (doc.settings.font_size + delta).clamp(10., 28.)
-            };
-            Ok(())
-        });
-        self.apply_theme(window, cx);
+    fn resize_font(&mut self, delta: f32, cx: &mut Context<Self>) {
+        self.font_size = if delta == 0. {
+            DEFAULT_FONT_SIZE
+        } else {
+            (self.font_size + delta).clamp(10., 28.)
+        };
+        Theme::global_mut(cx).font_size = px(self.font_size);
+        cx.refresh_windows();
+        cx.notify();
     }
 
     fn titlebar_height(&self) -> Pixels {
-        px((self.doc.settings.font_size * 1.5 + 12.).max(40.))
+        px((self.font_size * 1.5 + 12.).max(40.))
     }
 
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1016,8 +1021,7 @@ impl Workspace {
         theme.colors.scrollbar_thumb_hover = palette.text.opacity(0.25);
         theme.radius = px(6.);
         theme.radius_lg = px(8.);
-        theme.font_family = self.doc.settings.font_family.clone().into();
-        theme.font_size = px(self.doc.settings.font_size);
+        theme.font_size = px(self.font_size);
         for (input, zh, en) in [
             (&self.search, "搜索任务", "Search tasks"),
             (
@@ -2330,7 +2334,29 @@ impl Workspace {
                 div()
                     .h(self.titlebar_height())
                     .flex_shrink_0()
-                    .window_control_area(WindowControlArea::Drag),
+                    .flex()
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .window_control_area(WindowControlArea::Drag),
+                    )
+                    .when(!collapsed, |el| {
+                        el.child(
+                            sidebar_button(
+                                "toggle-sidebar",
+                                self.t("收起侧边栏 · ⌘B", "Collapse sidebar · ⌘B"),
+                                true,
+                                p,
+                            )
+                            .mt(px(crate::TITLEBAR_CONTROL_CENTER_Y - 12.))
+                            // Align the glyph's right stroke with the navigation rows below.
+                            .mr(px(-5.))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)),
+                            ),
+                        )
+                    }),
             )
             .when(collapsed, |el| {
                 el.child(
@@ -2495,11 +2521,12 @@ impl Workspace {
                             .unwrap_or(0x888888)))),
                     )
                     .when(!collapsed, |el| {
-                        el.child(optical_label().child(tag.name))
+                        el.child(sidebar_text_label().child(tag.name))
                             .child(div().flex_1())
                             .child(
-                                optical_label()
+                                sidebar_text_label()
                                     .text_xs()
+                                    .line_height(px(12.))
                                     .text_color(p.muted)
                                     .child(count.to_string()),
                             )
@@ -2695,7 +2722,6 @@ impl Workspace {
             } else {
                 SIDEBAR_WIDTH
             });
-        let compact = available_width < px(700.);
         let small_toolbar = available_width < px(280.);
         let active_tag = self
             .tag_filter
@@ -2713,20 +2739,39 @@ impl Workspace {
             },
             |tag| tag.name.as_str(),
         );
-        let section = if active_tag.is_some() {
-            self.t("标签", "Tags")
-        } else {
-            self.t("工作空间", "Workspace")
-        };
+        let heading_mark = active_tag.map_or_else(
+            || {
+                let icon = match self.page {
+                    Page::Board => Icon::new(AppIcon::Overview),
+                    Page::Agenda => Icon::new(AppIcon::ThisWeek),
+                    Page::Calendar => Icon::new(AppIcon::Calendar),
+                    Page::All => Icon::new(IconName::Inbox),
+                    Page::Notes => Icon::new(AppIcon::Notes),
+                    Page::Settings => Icon::new(IconName::Settings2),
+                };
+                icon.with_size(px(SIDEBAR_ICON_SIZE)).into_any_element()
+            },
+            |tag| {
+                div()
+                    .size(px(8.))
+                    .flex_shrink_0()
+                    .rounded_full()
+                    .bg(Hsla::from(rgb(u32::from_str_radix(
+                        tag.color_hex.trim_start_matches('#'),
+                        16,
+                    )
+                    .unwrap_or(0x888888))))
+                    .into_any_element()
+            },
+        );
         let current_week = model::week_start(model::today());
         let (week_title, week_start_label, week_end_label) =
             week_labels(self.week, self.doc.settings.language == "en");
-        let week_title_size = self.doc.settings.font_size;
+        let week_title_size = self.font_size;
         let week_title_height = px((week_title_size * 1.45).max(28.));
         let mut week_range_size = week_title_size * 0.875;
         let text_width = |text: &str, font_size: f32, weight: FontWeight| {
             let mut style = window.text_style();
-            style.font_family = self.doc.settings.font_family.clone().into();
             style.font_weight = weight;
             f32::from(
                 window
@@ -2794,6 +2839,7 @@ impl Workspace {
         } else {
             None
         };
+        let controls_height = px(2. * crate::TITLEBAR_CONTROL_CENTER_Y);
         div()
             .flex()
             .flex_col()
@@ -2801,25 +2847,13 @@ impl Workspace {
             .child(
                 div()
                     .flex()
-                    .h(self.titlebar_height())
+                    .h(controls_height)
+                    .flex_shrink_0()
                     .px_3()
                     // Keep the heading past the native controls as the rail narrows.
                     .when(sidebar_collapsed, |el| el.pl(px(88. - SIDEBAR_RAIL_WIDTH)))
                     .items_center()
                     .gap(px(6.))
-                    .when(!sidebar_collapsed, |el| {
-                        el.child(
-                            sidebar_button(
-                                "toggle-sidebar",
-                                self.t("收起侧边栏 · ⌘B", "Collapse sidebar · ⌘B"),
-                                true,
-                                p,
-                            )
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)),
-                            ),
-                        )
-                    })
                     .child(
                         div()
                             .flex()
@@ -2829,23 +2863,20 @@ impl Workspace {
                             .gap_3()
                             .when(small_toolbar, |el| el.hidden())
                             .window_control_area(WindowControlArea::Drag)
-                            .when(
-                                !sidebar_collapsed && (!compact || active_tag.is_some()),
-                                |el| {
-                                    el.child(
-                                        optical_label()
-                                            .text_sm()
-                                            .text_color(p.muted)
-                                            .child(section.to_string()),
-                                    )
-                                    .child(optical_label().text_color(p.border).child("/"))
-                                },
-                            )
                             .child(
-                                optical_label()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(heading.to_string()),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .text_color(p.muted)
+                                    .child(heading_mark)
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
+                                            .child(heading.to_string()),
+                                    ),
                             ),
                     )
                     .child(
@@ -2887,7 +2918,14 @@ impl Workspace {
                                     )),
                                 )
                         },
-                    )
+                    ),
+            )
+            // Keep the divider and any extra zoom height below the shared control line.
+            .child(
+                div()
+                    .h(self.titlebar_height() - controls_height)
+                    .flex_shrink_0()
+                    .window_control_area(WindowControlArea::Drag)
                     .when(!sidebar_collapsed, |el| {
                         el.border_b_1().border_color(p.border)
                     }),
@@ -3488,11 +3526,8 @@ impl Workspace {
                                 div()
                                     .flex_none()
                                     .relative()
-                                    .top(px(-self.doc.settings.font_size * 0.08))
-                                    .child(
-                                        Icon::new(PinIcon)
-                                            .with_size(px(self.doc.settings.font_size)),
-                                    ),
+                                    .top(px(-self.font_size * 0.08))
+                                    .child(Icon::new(PinIcon).with_size(px(self.font_size))),
                             )
                             .child("Pin"),
                     )
@@ -3873,8 +3908,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .text_color(p.text)
-            .font_family(self.doc.settings.font_family.clone())
-            .text_size(px(self.doc.settings.font_size))
+            .text_size(px(self.font_size))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     if cx.stop_active_drag(window) {
@@ -3897,15 +3931,9 @@ impl Render for Workspace {
                     }
                 }
             }))
-            .on_action(
-                cx.listener(|this, _: &IncreaseFont, window, cx| this.resize_font(1., window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &DecreaseFont, window, cx| this.resize_font(-1., window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ResetFont, window, cx| this.resize_font(0., window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &IncreaseFont, _, cx| this.resize_font(1., cx)))
+            .on_action(cx.listener(|this, _: &DecreaseFont, _, cx| this.resize_font(-1., cx)))
+            .on_action(cx.listener(|this, _: &ResetFont, _, cx| this.resize_font(0., cx)))
             .on_action(
                 cx.listener(|this, _: &NewTask, window, cx| this.add_task(0, None, window, cx)),
             )

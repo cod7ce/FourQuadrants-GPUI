@@ -493,7 +493,7 @@ impl Workspace {
     ) -> AnyElement {
         let p = self.palette(window);
         let style = TextViewStyle {
-            heading_base_font_size: px(self.doc.settings.font_size.max(14.)),
+            heading_base_font_size: px(self.font_size),
             highlight_theme: cx.theme().highlight_theme.clone(),
             is_dark: p.dark,
             ..Default::default()
@@ -512,7 +512,7 @@ impl Workspace {
         .w_full()
         .h_auto()
         .flex_shrink_0()
-        .text_size(px(self.doc.settings.font_size.max(14.)))
+        .text_size(px(self.font_size))
         .into_any_element()
     }
 }

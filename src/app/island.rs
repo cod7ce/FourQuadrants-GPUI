@@ -14,6 +14,10 @@ const TITLE_FONT_SIZE: f32 = 13.;
 const TITLE_MAX_LINES: usize = 2;
 /// The virtual island sits above the menu bar's lower edge on notchless screens.
 const VIRTUAL_CAP_HEIGHT: f32 = 26.;
+const CAP_LEFT_PADDING: f32 = 10.;
+const CAP_RIGHT_PADDING: f32 = 6.;
+const EXPANDED_CAP_PADDING: f32 = 14.;
+const VIRTUAL_NOTCH_WIDTH: f32 = 24.;
 
 fn preview_expanded() -> bool {
     cfg!(debug_assertions)
@@ -81,34 +85,47 @@ fn title_needs_tooltip(
 struct Layout {
     compact: Size<Pixels>,
     expanded: Size<Pixels>,
-    camera_width: Pixels,
+    cap_gap: Pixels,
+    counter_slot: Pixels,
     cap_height: Pixels,
 }
 
 impl Layout {
     fn new(display: crate::native::IslandDisplay, count: usize) -> Self {
-        let physical = display.notch_height > 0. && display.notch_width > 0.;
-        let camera_width = if physical {
-            display.notch_width + 4.
+        let (cap_gap, counter_slot) = if display.notch_height > 0. {
+            // The native window is centered on the camera, so both wings must
+            // fit the wider mascot. Retain a safe gap if AppKit omits its width.
+            let gap = if display.notch_width > 0. {
+                display.notch_width + 4.
+            } else {
+                72.
+            };
+            (px(gap), px(pixels::MASCOT_WIDTH))
         } else {
-            72.
+            (px(VIRTUAL_NOTCH_WIDTH), pixels::counter_slot_width(count))
         };
         let cap_height = if display.notch_height > 0. {
             display.notch_height
         } else {
             display.menu_bar_height.clamp(20., VIRTUAL_CAP_HEIGHT)
         };
-        let compact_width = (camera_width + 112.).min(display.width);
-        let expanded_width = 440_f32.max(compact_width + 48.).min(display.width);
+        let compact_width = (px(CAP_LEFT_PADDING + CAP_RIGHT_PADDING + pixels::MASCOT_WIDTH)
+            + cap_gap
+            + counter_slot)
+            .min(px(display.width));
+        let expanded_width = 440_f32
+            .max(f32::from(compact_width) + 48.)
+            .min(display.width);
         // Header and list live entirely below the camera exclusion zone.
         let body_height = 36. + ROW_HEIGHT * count.clamp(1, MAX_ROWS) as f32 + 8.;
         Self {
-            compact: size(px(compact_width), px(cap_height)),
+            compact: size(compact_width, px(cap_height)),
             expanded: size(
                 px(expanded_width),
                 px((cap_height + body_height).min(display.height)),
             ),
-            camera_width: px(camera_width),
+            cap_gap,
+            counter_slot,
             cap_height: px(cap_height),
         }
     }
@@ -151,7 +168,7 @@ fn notch_surface(progress: f32) -> impl IntoElement {
             let y = bounds.top();
             let w = bounds.size.width;
             let h = bounds.size.height;
-            let shoulder = px(7. + 3. * progress);
+            let shoulder = px(5. + 5. * progress);
             let radius = px(12. + 10. * progress).min(h / 2.);
             let mut path = PathBuilder::fill();
             path.move_to(point(x, y));
@@ -777,14 +794,18 @@ impl Render for Island {
         )
         .absolute()
         .size_full();
-        // The center spacer is the real camera width, not a fixed guess. Nothing
-        // interactive or legible is ever placed behind the physical camera.
+        // Reserve the physical camera strip, or a short virtual notch on other displays.
         let cap = div()
             .id("island-cap")
             .h(layout.cap_height)
             .pb(px(2.))
             .flex_shrink_0()
-            .px(px(14.))
+            .pl(px(
+                CAP_LEFT_PADDING + (EXPANDED_CAP_PADDING - CAP_LEFT_PADDING) * progress
+            ))
+            .pr(px(
+                CAP_RIGHT_PADDING + (EXPANDED_CAP_PADDING - CAP_RIGHT_PADDING) * progress
+            ))
             .flex()
             .items_center()
             .cursor_pointer()
@@ -794,11 +815,13 @@ impl Render for Island {
             }))
             .child(
                 div()
-                    .flex_1()
+                    .flex_grow()
+                    .flex_basis(px(pixels::MASCOT_WIDTH))
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(pixels::mascot(
+                        (layout.cap_height - px(2.)).min(px(24.)),
                         count == 0,
                         self.celebration,
                         self.mascot_generation,
@@ -809,11 +832,12 @@ impl Render for Island {
             )
             // Width-only spacer; a full-height child would compete with the
             // 1px optical lift applied by the cap's bottom padding.
-            .child(div().w(layout.camera_width).flex_shrink_0())
+            .child(div().w(layout.cap_gap).flex_shrink_0())
             .child(
                 div()
                     .id("island-pixel-count")
-                    .flex_1()
+                    .flex_grow()
+                    .flex_basis(layout.counter_slot)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -932,11 +956,6 @@ impl Render for Island {
             .size_full()
             .flex()
             .justify_center()
-            .font_family(if doc.settings.font_family.is_empty() {
-                ".AppleSystemUIFont".into()
-            } else {
-                doc.settings.font_family.clone()
-            })
             .text_color(p.text)
             .text_size(px(12.))
             .on_action(cx.listener(|this, _: &crate::CloseWindow, window, cx| {
@@ -1110,9 +1129,9 @@ mod tests {
     #[test]
     fn camera_is_reserved_and_list_height_is_bounded() {
         let layout = Layout::new(display(true), 3);
-        assert_eq!(layout.camera_width, px(188.));
+        assert_eq!(layout.cap_gap, px(188.));
         assert_eq!(layout.cap_height, px(37.));
-        assert_eq!(layout.compact, size(px(300.), px(37.)));
+        assert_eq!(layout.compact, size(px(264.), px(37.)));
         assert_eq!(layout.expanded, size(px(440.), px(249.)));
         assert_eq!(
             Layout::new(display(true), 100).expanded,
@@ -1123,7 +1142,16 @@ mod tests {
             Layout::new(display(true), 1).expanded
         );
         let virtual_island = Layout::new(display(false), 3);
-        assert_eq!(virtual_island.compact, size(px(184.), px(24.)));
+        assert_eq!(virtual_island.compact, size(px(84.), px(24.)));
+        for count in [0, 1, 9, 10, 99, 100, usize::MAX] {
+            let virtual_island = Layout::new(display(false), count);
+            assert_eq!(virtual_island.cap_gap, px(24.));
+            assert_eq!(
+                virtual_island.compact.width,
+                px(if count > 99 { 92. } else { 84. })
+            );
+            assert_eq!(Layout::new(display(true), count).compact, layout.compact);
+        }
         let short_notch = IslandDisplay {
             notch_height: 28.,
             ..display(true)
