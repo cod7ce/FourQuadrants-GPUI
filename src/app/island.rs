@@ -912,22 +912,6 @@ impl Render for Island {
                                 p,
                             )
                             .on_click(cx.listener(|this, _, _, cx| this.show_workspace(None, cx))),
-                        )
-                        .child(
-                            icon_button(
-                                "island-close",
-                                IconName::Close,
-                                tr("关闭 Island", "Turn off Island"),
-                                p,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let _ = this.workspace.update(cx, |workspace, cx| {
-                                    workspace.change(cx, |doc| {
-                                        doc.settings.island_enabled = false;
-                                        Ok(())
-                                    })
-                                });
-                            })),
                         ),
                 )
                 .when_some(error, |el, error| {
@@ -955,11 +939,6 @@ impl Render for Island {
             })
             .text_color(p.text)
             .text_size(px(12.))
-            .on_action(cx.listener(|this, _: &ToggleIsland, _, cx| {
-                let _ = this
-                    .workspace
-                    .update(cx, |workspace, cx| workspace.toggle_island(cx));
-            }))
             .on_action(cx.listener(|this, _: &crate::CloseWindow, window, cx| {
                 this.set_expanded(false, window, cx);
             }))
@@ -998,13 +977,6 @@ impl Render for Island {
 }
 
 impl Workspace {
-    pub(super) fn toggle_island(&mut self, cx: &mut Context<Self>) {
-        self.change(cx, |doc| {
-            doc.settings.island_enabled = !doc.settings.island_enabled;
-            Ok(())
-        });
-    }
-
     pub(super) fn close_island(&mut self, cx: &mut Context<Self>) {
         self.island_generation = self.island_generation.wrapping_add(1);
         if let Some(handle) = self.island.take() {

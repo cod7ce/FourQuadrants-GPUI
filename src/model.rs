@@ -335,8 +335,6 @@ pub struct Settings {
     /// system | light | dark
     pub theme: String,
     pub workspace_theme: WorkspaceTheme,
-    pub accent_hex: Option<String>,
-    pub edge_to_edge: bool,
     /// zh | en
     pub language: String,
     pub font_size: f32,
@@ -367,8 +365,6 @@ impl Default for Settings {
         Self {
             theme: "system".to_string(),
             workspace_theme: WorkspaceTheme::Default,
-            accent_hex: None,
-            edge_to_edge: false,
             language: "zh".to_string(),
             font_size: 14.0,
             font_family: String::new(),
@@ -400,18 +396,12 @@ impl Serialize for Settings {
 impl<'de> Deserialize<'de> for Settings {
     fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Appearance {
-            accent_hex: Option<String>,
-        }
-        #[derive(Deserialize)]
         struct Effects {
             transparency: Option<f32>,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Wire {
-            appearance: Option<Appearance>,
             window_effects: Option<Effects>,
             #[serde(flatten, with = "Settings")]
             current: Settings,
@@ -431,20 +421,10 @@ impl<'de> Deserialize<'de> for Settings {
             s.theme = "dark".into();
             s.workspace_theme = theme;
         }
-        if s.accent_hex.is_none() {
-            s.accent_hex = wire.appearance.and_then(|a| a.accent_hex);
-        }
         if let Some(effects) = wire.window_effects {
             s.glass = effects.transparency.unwrap_or(0.4) > 0.;
         }
         Ok(s)
-    }
-}
-impl Settings {
-    pub fn effective_accent_hex(&self, dark: bool) -> String {
-        self.accent_hex
-            .clone()
-            .unwrap_or_else(|| format!("#{:06X}", self.workspace_theme.colors(dark).accent))
     }
 }
 
@@ -1588,14 +1568,6 @@ impl Settings {
             "unsupported theme {}",
             self.theme
         );
-        if let Some(hex) = &self.accent_hex {
-            ensure!(
-                hex.len() == 7
-                    && hex.starts_with('#')
-                    && hex.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit),
-                "accentHex must be an opaque #RRGGBB color"
-            );
-        }
         ensure!(
             matches!(self.language.as_str(), "zh" | "en"),
             "unsupported language {}",
@@ -3250,9 +3222,8 @@ mod tests {
             );
             assert_eq!(settings.language, "en");
             assert!(!settings.glass);
-            assert_eq!(settings.effective_accent_hex(false), "#abcdef");
             let serialized = serde_json::to_value(&settings).unwrap();
-            for obsolete in ["appearance", "windowEffects", "opacity"] {
+            for obsolete in ["appearance", "accentHex", "windowEffects", "opacity"] {
                 assert!(serialized.get(obsolete).is_none());
             }
             assert_eq!(
@@ -3263,17 +3234,18 @@ mod tests {
     }
 
     #[test]
-    fn custom_accent_requires_six_hex_digits() {
-        for invalid in ["", "red", "#fff", "#12345z", "#112233ff"] {
-            assert!(
-                Settings {
-                    accent_hex: Some(invalid.into()),
-                    ..Default::default()
-                }
-                .validate()
-                .is_err()
-            );
-        }
+    fn old_accent_override_is_ignored_on_load_and_omitted_on_save() {
+        let settings: Settings = serde_json::from_value(json!({
+            "workspaceTheme": "orchid", "accentHex": "#FF0000"
+        }))
+        .unwrap();
+        assert_eq!(settings.workspace_theme, WorkspaceTheme::Orchid);
+        assert!(
+            serde_json::to_value(settings)
+                .unwrap()
+                .get("accentHex")
+                .is_none()
+        );
     }
 
     #[test]

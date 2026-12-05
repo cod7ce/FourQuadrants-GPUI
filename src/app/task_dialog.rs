@@ -149,10 +149,6 @@ impl Render for TaskDialog {
                 .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                     this.forward(Box::new(ToggleSidebar), cx)
                 }))
-                .on_action(cx.listener(|this, _: &ToggleIsland, _, cx| {
-                    this.workspace
-                        .update(cx, |workspace, cx| workspace.toggle_island(cx));
-                }))
                 .on_action(
                     cx.listener(|this, _: &Search, _, cx| this.forward(Box::new(Search), cx)),
                 )

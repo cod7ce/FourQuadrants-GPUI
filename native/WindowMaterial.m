@@ -1,13 +1,53 @@
 #import <AppKit/AppKit.h>
 #import <math.h>
 #import <objc/runtime.h>
+#import <dlfcn.h>
 #import <stdint.h>
 
-static char FQMaterialKey;
-static void FQRemoveMaterial(NSView *host) {
-    NSVisualEffectView *material = objc_getAssociatedObject(host, &FQMaterialKey);
-    [material removeFromSuperview];
-    objc_setAssociatedObject(host, &FQMaterialKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+static char FQWindowBlurRadiusKey;
+
+typedef int32_t (*FQConnectionFunction)(void);
+typedef CGError (*FQBlurFunction)(int32_t, uint32_t, int);
+
+typedef struct {
+    FQConnectionFunction defaultConnection;
+    FQConnectionFunction mainConnection;
+    FQBlurFunction setRadius;
+} FQBlurAPI;
+
+static FQBlurAPI *FQWindowBlurAPI(void) {
+    static FQBlurAPI api;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        api.defaultConnection = (FQConnectionFunction)dlsym(RTLD_DEFAULT, "CGSDefaultConnectionForThread");
+        api.mainConnection = (FQConnectionFunction)dlsym(RTLD_DEFAULT, "CGSMainConnectionID");
+        api.setRadius = (FQBlurFunction)dlsym(RTLD_DEFAULT, "CGSSetWindowBackgroundBlurRadius");
+    });
+    return &api;
+}
+
+static int FQSetWindowBlur(NSWindow *window, int radius) {
+    FQBlurAPI *api = FQWindowBlurAPI();
+    if (!api->setRadius) return 0;
+    int32_t connection = api->defaultConnection ? api->defaultConnection() : 0;
+    if (!connection && api->mainConnection) connection = api->mainConnection();
+    NSInteger number = window.windowNumber;
+    if (!connection || number <= 0 || (uint64_t)number > UINT32_MAX) return 0;
+    if (api->setRadius(connection, (uint32_t)number, radius) != kCGErrorSuccess) return 0;
+    objc_setAssociatedObject(window, &FQWindowBlurRadiusKey, radius ? @(radius) : nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return 1;
+}
+
+// A low blur keeps the desktop color visible without washing out glyphs.
+int fq_configure_window_blur(void *renderViewPointer, int enabled) {
+    if (![NSThread isMainThread] || !renderViewPointer) return 0;
+    NSView *renderView = (__bridge NSView *)renderViewPointer;
+    NSWindow *window = renderView.window;
+    if (!window) return 0;
+    const int radius = enabled ? 8 : 0;
+    NSNumber *applied = objc_getAssociatedObject(window, &FQWindowBlurRadiusKey);
+    return applied.intValue == radius || FQSetWindowBlur(window, radius);
 }
 
 int fq_reduce_motion(void) {
@@ -22,43 +62,6 @@ int fq_set_application_icon(const unsigned char *bytes, size_t length) {
     NSImage *image = [[NSImage alloc] initWithData:data];
     if (!image || !image.isValid) return 0;
     NSApp.applicationIconImage = image;
-    return 1;
-}
-
-// NSVisualEffectMaterialSidebar is deliberately opaque on recent macOS
-// releases, which hid the desktop behind this window. UnderWindowBackground is
-// the material AppKit provides for a transparent, full-window content layer:
-// it keeps the desktop readable as a soft color field without washing out the
-// foreground text.
-static NSVisualEffectMaterial FQSelectedMaterial(void) {
-    return NSVisualEffectMaterialUnderWindowBackground;
-}
-
-// Only dark workspaces use a native material. The caller controls window opacity.
-int fq_configure_window_material(void *renderViewPointer, int enabled) {
-    if (![NSThread isMainThread] || !renderViewPointer) return 0;
-    NSView *renderView = (__bridge NSView *)renderViewPointer;
-    NSView *host = renderView.superview;
-    NSWindow *window = renderView.window;
-    if (!host || !window) return 0;
-    if (!enabled) {
-        FQRemoveMaterial(host);
-        return 1;
-    }
-    NSVisualEffectView *material = objc_getAssociatedObject(host, &FQMaterialKey);
-    if (!material) {
-        material = [[NSVisualEffectView alloc] initWithFrame:host.bounds];
-        material.identifier = @"FourQuadrantsWindowMaterial";
-        material.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        material.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        material.material = FQSelectedMaterial();
-        material.state = NSVisualEffectStateActive;
-        [host addSubview:material positioned:NSWindowBelow relativeTo:renderView];
-        objc_setAssociatedObject(host, &FQMaterialKey, material, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    material.frame = host.bounds;
-    // Set only this view's appearance, keeping GPUI's system-appearance observer intact.
-    material.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     return 1;
 }
 
@@ -338,6 +341,19 @@ static void require(BOOL condition, NSString *message) {
     }
 }
 
+static void FQTestWindowBlur(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 400, 300)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    void *view = (__bridge void *)window.contentView;
+    require(fq_configure_window_blur(view, 1), @"Could not set restrained window blur");
+    require([objc_getAssociatedObject(window, &FQWindowBlurRadiusKey) intValue] == 8,
+            @"Window blur strength is not restrained");
+    require(fq_configure_window_blur(view, 0), @"Could not clear window blur");
+    require(!objc_getAssociatedObject(window, &FQWindowBlurRadiusKey), @"Window blur was not cleared");
+    [window close];
+}
+
 static void FQTestIslandBounds(void) {
     NSRect screen = NSMakeRect(0, 0, 1440, 900);
     NSRect visible = NSMakeRect(0, 24, 1440, 852);
@@ -431,66 +447,16 @@ static void FQTestIslandPanel(void) {
     require(!released, @"Island panel leaked");
 }
 
-static void FQTestMaterial(NSWindow *window) {
-    NSView *host = window.contentView;
-    NSView *render = [[NSView alloc] initWithFrame:host.bounds];
-    render.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    [host addSubview:render];
-    void *pointer = (__bridge void *)render;
-    NSUInteger baseline = host.subviews.count;
-    require(fq_configure_window_material(pointer, 1), @"Material enable failed");
-    NSVisualEffectView *material = objc_getAssociatedObject(host, &FQMaterialKey);
-    require(material.material == NSVisualEffectMaterialUnderWindowBackground, @"Wrong material");
-    require(material.blendingMode == NSVisualEffectBlendingModeBehindWindow, @"Wrong blending mode");
-    require(material.state == NSVisualEffectStateActive, @"Inactive material");
-    require([material.appearance.name isEqual:NSAppearanceNameDarkAqua], @"Dark appearance missing");
-    require([host.subviews indexOfObject:material] < [host.subviews indexOfObject:render], @"Material obscures renderer");
-    require(fq_configure_window_material(pointer, 1), @"Material update failed");
-    require(host.subviews.count == baseline + 1, @"Duplicate material after update");
-    [window setContentSize:NSMakeSize(800, 600)];
-    require(NSEqualRects(material.frame, host.bounds), @"Material did not resize");
-    require(fq_configure_window_material(pointer, 0), @"Material disable failed");
-    require(host.subviews.count == baseline && render.superview == host, @"Disable removed renderer");
-    require(!objc_getAssociatedObject(host, &FQMaterialKey), @"Material not released");
-    require(fq_configure_window_material(pointer, 0), @"Repeated legacy disable failed");
-    require(host.subviews.count == baseline, @"Disable is not idempotent");
-
-    require(!fq_configure_window_material(NULL, 1), @"Null render view accepted");
-    NSView *detached = [[NSView alloc] initWithFrame:NSZeroRect];
-    require(!fq_configure_window_material((__bridge void *)detached, 1), @"Detached view accepted");
-    dispatch_semaphore_t backgroundDone = dispatch_semaphore_create(0);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
-        require(!fq_configure_window_material(pointer, 1), @"Background thread accepted");
-        dispatch_semaphore_signal(backgroundDone);
-    });
-    require(dispatch_semaphore_wait(backgroundDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0,
-            @"Background-thread test timed out");
-
-}
-
 int main(void) {
     @autoreleasepool {
         FQTestTaskDialogBounds();
         FQTestIslandBounds();
         [NSApplication sharedApplication];
         NSUInteger baseline = NSApp.windows.count;
+        @autoreleasepool { FQTestWindowBlur(); }
         FQTestIslandPanel();
-        __weak NSWindow *releasedWindow;
-        @autoreleasepool {
-            NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 480)
-                styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
-                backing:NSBackingStoreBuffered defer:NO];
-            window.releasedWhenClosed = NO;
-            window.opaque = NO;
-            window.backgroundColor = NSColor.clearColor;
-            releasedWindow = window;
-            FQTestMaterial(window);
-            [window close];
-        }
-        require(!releasedWindow, @"Test window leaked");
         require(NSApp.windows.count == baseline, @"Test left an application window behind");
-        puts("Native material: dark glass lifecycle, resize, layering; "
-             "invalid handles, main-thread checks, window release, task-dialog geometry; Island nonactivation, resize coalescing, close lifecycle and geometry passed");
+        puts("Task-dialog geometry; Island nonactivation, resize coalescing, close lifecycle and geometry passed");
     }
 }
 #endif

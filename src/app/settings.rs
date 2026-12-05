@@ -231,7 +231,6 @@ pub struct SettingsEditor {
     active_tab: SettingsTab,
     font_family: Entity<InputState>,
     font_size: SliderField,
-    accent: Entity<accent_picker::AccentPicker>,
     background_opacity: SliderField,
     background_blur: SliderField,
     background_scrim: SliderField,
@@ -260,7 +259,6 @@ pub struct SettingsEditor {
 impl SettingsEditor {
     pub fn new(doc: &Document, window: &mut Window, cx: &mut App) -> Self {
         let s = &doc.settings;
-        let dark = Palette::is_dark(s, window.appearance());
         Self {
             active_tab: SettingsTab::default(),
             font_family: field(
@@ -271,9 +269,6 @@ impl SettingsEditor {
                 cx,
             ),
             font_size: NumberSetting::FontSize.slider(s, cx),
-            accent: cx.new(|cx| {
-                accent_picker::AccentPicker::new(&s.effective_accent_hex(dark), window, cx)
-            }),
             background_opacity: NumberSetting::BackgroundOpacity.slider(s, cx),
             background_blur: NumberSetting::BackgroundBlur.slider(s, cx),
             background_scrim: NumberSetting::BackgroundScrim.slider(s, cx),
@@ -360,15 +355,11 @@ impl SettingsEditor {
         if old.builtin_parse_tag_name != new.builtin_parse_tag_name {
             self.builtin_tag = new.builtin_parse_tag_name.clone();
         }
-        let dark = Palette::is_dark(new, window.appearance());
         for (kind, slider) in self.appearance_sliders() {
             if kind.current(old) != kind.current(new) {
                 slider.set_value(kind.current(new), window, cx);
             }
         }
-        self.accent.update(cx, |picker, cx| {
-            picker.set_value(&new.effective_accent_hex(dark), window, cx);
-        });
         self.last_settings = new.clone();
         if let Some(selected) = self.selected_tag.clone() {
             match doc.tags.iter().find(|tag| tag.id == selected.id).cloned() {
@@ -747,36 +738,6 @@ impl Workspace {
     }
 
     fn subscribe_settings_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let subscription = cx.subscribe_in(
-            &self.settings_editor.accent,
-            window,
-            |this, picker, event: &accent_picker::AccentChanged, window, cx| {
-                if !this
-                    .doc
-                    .settings
-                    .effective_accent_hex(Palette::is_dark(&this.doc.settings, window.appearance()))
-                    .eq_ignore_ascii_case(&event.0)
-                {
-                    this.change(cx, |doc| {
-                        doc.settings.accent_hex = Some(event.0.clone());
-                        Ok(())
-                    });
-                    this.apply_theme(window, cx);
-                }
-                picker.update(cx, |picker, cx| {
-                    picker.set_value(
-                        &this.doc.settings.effective_accent_hex(Palette::is_dark(
-                            &this.doc.settings,
-                            window.appearance(),
-                        )),
-                        window,
-                        cx,
-                    )
-                });
-                cx.notify();
-            },
-        );
-        self.settings_editor._subscriptions.push(subscription);
         for (kind, slider) in self.settings_editor.appearance_sliders() {
             let state = slider.state.clone();
             let subscription =
@@ -1300,79 +1261,6 @@ impl Workspace {
                 })),
             );
         }
-        let accent = s.effective_accent_hex(dark);
-        let mut accents = div().flex().flex_wrap().items_center().gap_2();
-        for (id, hex) in [
-            ("blue", "#4DA3F5"),
-            ("violet", "#9B8AFB"),
-            ("pink", "#DB8ABE"),
-            ("coral", "#E08E8E"),
-            ("amber", "#DAAA63"),
-            ("sage", "#83B59C"),
-            ("ocean", "#7DB8D9"),
-            ("forest", "#6FBF73"),
-            ("mint", "#3FC1B5"),
-        ] {
-            let selected = accent.eq_ignore_ascii_case(hex);
-            let value = hex.to_string();
-            let color = u32::from_str_radix(&hex[1..], 16).unwrap();
-            accents = accents.child(
-                div()
-                    .id(SharedString::from(format!("settings-accent-{id}")))
-                    .size(px(32.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if selected {
-                        p.text
-                    } else {
-                        transparent_black()
-                    })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .child(div().size(px(22.)).rounded_full().bg(gpui::rgb(color)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.change(cx, |doc| {
-                            doc.settings.accent_hex = Some(value.clone());
-                            Ok(())
-                        });
-                        this.apply_theme(window, cx);
-                    })),
-            );
-        }
-        let picker = self.settings_editor.accent.clone();
-        let reset = picker.clone();
-        accents = accents.child(
-            Popover::new("settings-accent-custom")
-                .anchor(Corner::TopRight)
-                .trigger(
-                    Button::new("custom-accent-trigger")
-                        .ghost()
-                        .compact()
-                        .h(px(32.))
-                        .px(px(6.))
-                        .child(self.t("自定义", "Custom").to_owned()),
-                )
-                .on_open_change(move |_, window, cx| {
-                    reset.update(cx, |p, cx| p.reset_input(window, cx))
-                })
-                .content(move |_, _, _| picker.clone()),
-        );
-        accents = accents.child(
-            chip(
-                "settings-accent-reset",
-                self.t("主题默认", "Theme default").to_owned(),
-                p,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.change(cx, |doc| {
-                    doc.settings.accent_hex = None;
-                    Ok(())
-                });
-                this.apply_theme(window, cx);
-            })),
-        );
         let mut languages = div().flex().flex_wrap().items_center().gap_2();
         for (code, label) in [("zh", "简体中文"), ("en", "English")] {
             languages = languages.child(
@@ -1449,19 +1337,6 @@ impl Workspace {
                 .child(modes),
         )
         .child(themes)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child(self.t("强调色", "Accent color").to_owned()),
-                )
-                .child(accents),
-        )
         .child(
             div()
                 .flex()
@@ -1556,23 +1431,10 @@ impl Workspace {
         section(
             self.t("窗口", "Window"),
             self.t(
-                "调整主工作区边缘与窗口材质。",
-                "Adjust workspace edges and native window material.",
+                "玻璃效果仅在深色模式下生效。",
+                "Glass is available in dark mode.",
             ),
             p,
-        )
-        .child(
-            Switch::new("settings-edge-to-edge")
-                .small()
-                .checked(s.edge_to_edge)
-                .label(self.t("内容区贴边", "Edge-to-edge content").to_owned())
-                .on_click(cx.listener(|this, value: &bool, window, cx| {
-                    this.change(cx, |doc| {
-                        doc.settings.edge_to_edge = *value;
-                        Ok(())
-                    });
-                    this.apply_theme(window, cx);
-                })),
         )
         .child(
             Switch::new("settings-glass")
@@ -2111,8 +1973,8 @@ impl Workspace {
                         })),
                 )
                 .child(div().text_size(px(12.)).text_color(p.muted).child(self.t(
-                    "让 Pin 任务融入屏幕刘海，悬停展开任务列表。Shift＋单击任务来 Pin；⌘⇧I 开关。",
-                    "Keep pinned tasks in the display notch. Hover for the task list; Shift-click to pin. Toggle with ⌘⇧I.",
+                    "让 Pin 任务融入屏幕刘海，悬停展开任务列表。Shift＋单击任务来 Pin。",
+                    "Keep pinned tasks in the display notch. Hover for the task list; Shift-click to pin.",
                 ).to_owned())),
         )
         .child(

@@ -64,7 +64,6 @@ impl Workspace {
             .min_h_0()
             .flex()
             .flex_col()
-            .when(!self.doc.settings.edge_to_edge, |el| el.p_4())
             .when(stacked, |el| el.w_full().h(month_height).flex_shrink_0())
             .when(!stacked, |el| el.flex_1())
             .child(
@@ -74,6 +73,8 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .min_h(px(32.))
+                    .px(px(12.))
+                    .pt(px(8.))
                     .mb_2()
                     .child(
                         icon_button(
@@ -286,7 +287,8 @@ impl Workspace {
                 .items_center()
                 .gap_x_3()
                 .gap_y_1()
-                .pt_3()
+                .px(px(12.))
+                .py(px(8.))
                 .children((0..4).map(|q| {
                     div()
                         .flex()
@@ -351,11 +353,12 @@ impl Workspace {
                 })
                 .child(
                     div()
-                        .when(!self.doc.settings.edge_to_edge, |el| el.p_4())
                         .flex_shrink_0()
                         .flex()
                         .flex_col()
                         .gap_1()
+                        .px_3()
+                        .py_2()
                         .border_b_1()
                         .border_color(p.border)
                         .child(
@@ -391,10 +394,11 @@ impl Workspace {
                     div()
                         .id("calendar-day-list")
                         .min_w_0()
-                        .when(!self.doc.settings.edge_to_edge, |el| el.p_3())
                         .flex()
                         .flex_col()
                         .gap_1()
+                        .px_3()
+                        .py_2()
                         .when(!stacked, |el| el.flex_1().min_h_0().overflow_y_scroll())
                         .when(day_tasks.is_empty(), |el| {
                             el.child(

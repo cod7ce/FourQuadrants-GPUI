@@ -38,25 +38,30 @@ impl Palette {
         let color = |v| Hsla::from(rgb(v));
         let colors = settings.workspace_theme.colors(dark);
         let foreground = color(colors.text);
-        let accent = settings
-            .accent_hex
-            .as_deref()
-            .and_then(|hex| hex.strip_prefix('#'))
-            .and_then(|digits| u32::from_str_radix(digits, 16).ok())
-            .map(color)
-            .unwrap_or_else(|| color(colors.accent));
+        let accent = color(colors.accent);
         let accent_text = if contrast(color(0), accent) > contrast(color(0xffffff), accent) {
             color(0)
         } else {
             color(0xffffff)
         };
         let glass = dark && settings.glass;
+        // The palette's darkest panel is nearly black, and most light panels are
+        // white. Use the chromatic surface colors for large workspace panels.
+        let panel = if dark {
+            color(colors.solid)
+        } else {
+            color(colors.surface).blend(color(colors.panel).opacity(0.30))
+        };
         let subtle = foreground.opacity(if dark { 0.025 } else { 0.018 });
         Self {
             // Keep the content more opaque than the sidebar in dark glass mode.
-            bg: color(colors.surface).opacity(if glass { 0.964 } else { 1. }),
-            panel: color(colors.panel).opacity(if glass { 0.22 } else { 1. }),
-            sidebar: color(colors.panel).opacity(if glass { 0.80 } else { 1. }),
+            bg: color(colors.surface).opacity(if glass { 0.94 } else { 1. }),
+            panel: if glass {
+                foreground.opacity(0.045)
+            } else {
+                panel
+            },
+            sidebar: panel.opacity(if glass { 0.94 } else { 1. }),
             card: color(colors.solid),
             surface: subtle,
             subtle,
@@ -140,41 +145,40 @@ mod tests {
     use super::*;
     use crate::model::WorkspaceTheme;
     #[test]
-    fn all_pairs_follow_mode_and_keep_accent_and_geometry_independent() {
+    fn all_pairs_use_the_accent_for_the_resolved_display_mode() {
         for theme in WorkspaceTheme::ALL {
             for mode in ["light", "dark", "system"] {
                 for system in [WindowAppearance::Dark, WindowAppearance::Light] {
                     let dark =
                         mode == "dark" || (mode == "system" && system == WindowAppearance::Dark);
                     for glass in [false, true] {
-                        let mut s = Settings {
+                        let s = Settings {
                             theme: mode.into(),
                             workspace_theme: theme,
                             glass,
                             ..Default::default()
                         };
                         let colors = theme.colors(dark);
-                        for edge in [false, true] {
-                            s.edge_to_edge = edge;
-                            let p = Palette::new(&s, system);
-                            assert_eq!(p.dark, dark);
-                            if dark && glass {
-                                assert_eq!((p.sidebar.a, p.bg.a), (0.80, 0.964));
-                            } else {
-                                assert_eq!((p.sidebar.a, p.bg.a), (1., 1.));
-                            }
-                            assert_eq!(p.text, Hsla::from(rgb(colors.text)));
-                            let sidebar = Rgba::from(p.sidebar);
-                            let expected_sidebar = rgb(colors.panel);
-                            assert!((sidebar.r - expected_sidebar.r).abs() < 0.00001);
-                            assert!((sidebar.g - expected_sidebar.g).abs() < 0.00001);
-                            assert!((sidebar.b - expected_sidebar.b).abs() < 0.00001);
-                            assert_eq!(p.accent, Hsla::from(rgb(colors.accent)));
-                            assert!(contrast(p.text, p.bg) > 4.5);
-                        }
-                        s.accent_hex = Some("#FF00FF".into());
                         let p = Palette::new(&s, system);
-                        assert_eq!(p.accent, Hsla::from(rgb(0xff00ff)));
+                        assert_eq!(p.dark, dark);
+                        if dark && glass {
+                            assert_eq!((p.sidebar.a, p.bg.a), (0.94, 0.94));
+                        } else {
+                            assert_eq!((p.sidebar.a, p.bg.a), (1., 1.));
+                        }
+                        assert_eq!(p.text, Hsla::from(rgb(colors.text)));
+                        let sidebar = Hsla { a: 1., ..p.sidebar };
+                        if dark {
+                            assert_eq!(sidebar, Hsla::from(rgb(colors.solid)));
+                        }
+                        if dark && glass {
+                            assert!(p.bg.a + p.panel.a < 1.);
+                        } else {
+                            assert_eq!(p.panel, sidebar);
+                        }
+                        assert!(contrast(p.text, sidebar) > 4.5);
+                        assert_eq!(p.accent, Hsla::from(rgb(colors.accent)));
+                        assert!(contrast(p.text, p.bg) > 4.5);
                         assert!(contrast(p.accent_text, p.accent) >= 4.5);
                     }
                 }

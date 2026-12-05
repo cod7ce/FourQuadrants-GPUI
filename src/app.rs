@@ -1,4 +1,3 @@
-mod accent_picker;
 mod calendar;
 mod confetti;
 mod editor;
@@ -31,6 +30,7 @@ use std::{collections::HashSet, path::PathBuf};
 
 const SIDEBAR_RAIL_WIDTH: f32 = 44.;
 const SIDEBAR_WIDTH: f32 = 204.;
+
 const QUADRANT_GAP: f32 = 12.;
 const SIDEBAR_RAIL_BUTTON_SIZE: f32 = 32.;
 const SIDEBAR_ICON_SIZE: f32 = 18.;
@@ -44,7 +44,6 @@ actions!(
     [
         NewTask,
         ToggleSidebar,
-        ToggleIsland,
         Search,
         Settings,
         Undo,
@@ -2317,8 +2316,9 @@ impl Workspace {
             .h_full()
             .flex()
             .flex_col()
-            .bg(p.sidebar)
-            .when(!collapsed, |el| el.border_r_1().border_color(p.border))
+            .when(!collapsed, |el| {
+                el.bg(p.sidebar).border_r_1().border_color(p.border)
+            })
             .px(px(if collapsed {
                 (SIDEBAR_RAIL_WIDTH - SIDEBAR_RAIL_BUTTON_SIZE) / 2.
             } else {
@@ -2326,17 +2326,6 @@ impl Workspace {
             }))
             .pb_3()
             .gap(px(3.))
-            .when(collapsed, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .right_0()
-                        .top(self.titlebar_height())
-                        .bottom_0()
-                        .w(px(1.))
-                        .bg(p.border),
-                )
-            })
             .child(
                 div()
                     .h(self.titlebar_height())
@@ -2531,50 +2520,6 @@ impl Workspace {
         }
         sidebar
             .child(navigation)
-            .child(
-                div()
-                    .id("island-mode")
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(if collapsed {
-                        SIDEBAR_RAIL_BUTTON_SIZE
-                    } else {
-                        36.
-                    }))
-                    .px_2()
-                    .rounded(px(6.))
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .text_size(px(13.))
-                    .line_height(relative(1.25))
-                    .text_color(if self.doc.settings.island_enabled {
-                        p.accent
-                    } else {
-                        p.muted
-                    })
-                    .bg(if self.doc.settings.island_enabled {
-                        p.selected
-                    } else {
-                        transparent_black()
-                    })
-                    .hover(move |s| s.bg(p.hover))
-                    .when(collapsed, |el| el.px_0().justify_center())
-                    .child(glyph(IconName::PanelBottom).with_size(px(SIDEBAR_ICON_SIZE)))
-                    .when(!collapsed, |el| {
-                        el.child(sidebar_text_label().child("Island"))
-                            .child(div().flex_1())
-                            .child(sidebar_text_label().text_size(px(10.)).child(
-                                if self.doc.settings.island_enabled {
-                                    "ON"
-                                } else {
-                                    ""
-                                },
-                            ))
-                    })
-                    .tooltip(|window, cx| Tooltip::new("Island · ⌘⇧I").build(window, cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_island(cx))),
-            )
             .child(
                 div()
                     .id("settings")
@@ -3089,14 +3034,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn task_list_padding(&self) -> Pixels {
-        px(if self.doc.settings.edge_to_edge {
-            QUADRANT_GAP
-        } else {
-            16.
-        })
-    }
-
     fn board(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let workspace = cx.entity().downgrade();
         canvas(
@@ -3141,7 +3078,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(QUADRANT_GAP))
-            .p(self.task_list_padding())
+            .p(px(QUADRANT_GAP))
             .overflow_y_scroll()
             .when(cx.has_active_drag() && self.dragging_task.is_some(), |el| {
                 el.child(self.task_drag_hint(
@@ -3491,8 +3428,7 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .flex()
-            .flex_col()
-            .when(!self.doc.settings.edge_to_edge, |el| el.p_5().gap_3());
+            .flex_col();
         let mut pinned = self
             .doc
             .tasks
@@ -3886,7 +3822,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .p(self.task_list_padding())
+                    .p(px(QUADRANT_GAP))
                     .flex()
                     .flex_col()
                     .gap(px(3.));
@@ -3976,7 +3912,6 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
             )
-            .on_action(cx.listener(|this, _: &ToggleIsland, _, cx| this.toggle_island(cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| {
                 this.search_open = true;
                 this.search.update(cx, |i, cx| i.focus(window, cx));
@@ -4341,12 +4276,11 @@ impl Render for Workspace {
                     ),
             );
         }
-        let sidebar_width = if narrow || self.doc.settings.sidebar_collapsed {
-            SIDEBAR_RAIL_WIDTH
-        } else {
-            SIDEBAR_WIDTH
-        };
-        self.window_background_layer(p, px(sidebar_width))
+        let collapsed = narrow || self.doc.settings.sidebar_collapsed;
+        // A folded rail shares the toolbar and content backdrop. An expanded
+        // sidebar supplies its own tint.
+        let content_left = if collapsed { 0. } else { SIDEBAR_WIDTH };
+        self.window_background_layer(p, px(content_left))
             .child(root.relative())
             .children(self.confetti.overlay(window, p))
     }
@@ -4354,8 +4288,6 @@ impl Render for Workspace {
 
 impl Workspace {
     fn window_background_layer(&self, p: Palette, content_left: Pixels) -> Div {
-        // Paint only behind the content. A second tint under the translucent
-        // sidebar would compound its alpha and make the sidebar nearly opaque.
         let mut outer = div().relative().size_full().overflow_hidden().child(
             div()
                 .absolute()

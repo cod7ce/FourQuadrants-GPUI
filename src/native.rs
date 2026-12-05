@@ -20,7 +20,7 @@ unsafe extern "C" {
     fn fq_prepare_task_complete_sound(bytes: *const u8, length: usize);
     fn fq_set_task_complete_sound_enabled(enabled: i32);
     fn fq_play_task_complete_sound();
-    fn fq_configure_window_material(view: *mut std::ffi::c_void, enabled: i32) -> i32;
+    fn fq_configure_window_blur(view: *mut std::ffi::c_void, enabled: i32) -> i32;
     fn fq_task_dialog_bounds(
         view: *mut std::ffi::c_void,
         width: f64,
@@ -223,9 +223,8 @@ pub fn configure_window_material(
     #[cfg(target_os = "macos")]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let enabled =
-            settings.glass && crate::theme::Palette::is_dark(settings, window.appearance());
-        window.set_background_appearance(if enabled {
+        let glass = settings.glass && crate::theme::Palette::is_dark(settings, window.appearance());
+        window.set_background_appearance(if glass {
             gpui::WindowBackgroundAppearance::Transparent
         } else {
             gpui::WindowBackgroundAppearance::Opaque
@@ -235,12 +234,11 @@ pub fn configure_window_material(
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
             bail!("Expected an AppKit window");
         };
-        // GPUI calls this on the main thread; the borrowed NSView remains alive for
-        // this synchronous call. The bridge retains its own material in AppKit.
-        let installed =
-            unsafe { fq_configure_window_material(handle.ns_view.as_ptr(), i32::from(enabled)) };
-        if installed == 0 {
-            bail!("无法应用窗口玻璃效果 / Could not apply window glass effect");
+        // Set a restrained WindowServer blur so desktop details remain recognizable.
+        let applied =
+            unsafe { fq_configure_window_blur(handle.ns_view.as_ptr(), i32::from(glass)) };
+        if applied == 0 {
+            bail!("无法调整窗口背景模糊 / Could not configure window backdrop blur");
         }
     }
     #[cfg(not(target_os = "macos"))]

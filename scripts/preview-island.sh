@@ -41,5 +41,5 @@ doc = dict(schemaVersion=1, tasks=tasks,
         parseRules=[dict(id='demo-plain-text', pattern='(?s)^(.+)$', titleGroup=1)]))
 Path(sys.argv[1]).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
 PY
-printf 'Island demo: %s\nHover over the black Island at the top edge of the display. Toggle with Cmd+Shift+I.\n' "$PREVIEW_DIR"
+printf 'Island demo: %s\nHover over the black Island at the top edge of the display. Toggle in Settings > Experiments.\n' "$PREVIEW_DIR"
 exec "$ROOT/target/debug/four-quadrants" --data "$PREVIEW_DIR/data.json"
