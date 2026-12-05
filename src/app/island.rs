@@ -16,8 +16,9 @@ const TITLE_MAX_LINES: usize = 2;
 const VIRTUAL_CAP_HEIGHT: f32 = 26.;
 const CAP_LEFT_PADDING: f32 = 10.;
 const CAP_RIGHT_PADDING: f32 = 6.;
+const VIRTUAL_CAP_RIGHT_PADDING: f32 = 10.;
 const EXPANDED_CAP_PADDING: f32 = 14.;
-const VIRTUAL_NOTCH_WIDTH: f32 = 24.;
+const VIRTUAL_NOTCH_WIDTH: f32 = 96.;
 
 fn preview_expanded() -> bool {
     cfg!(debug_assertions)
@@ -87,12 +88,13 @@ struct Layout {
     expanded: Size<Pixels>,
     cap_gap: Pixels,
     counter_slot: Pixels,
+    cap_right_padding: f32,
     cap_height: Pixels,
 }
 
 impl Layout {
     fn new(display: crate::native::IslandDisplay, count: usize) -> Self {
-        let (cap_gap, counter_slot) = if display.notch_height > 0. {
+        let (cap_gap, counter_slot, cap_right_padding) = if display.notch_height > 0. {
             // The native window is centered on the camera, so both wings must
             // fit the wider mascot. Retain a safe gap if AppKit omits its width.
             let gap = if display.notch_width > 0. {
@@ -100,16 +102,20 @@ impl Layout {
             } else {
                 72.
             };
-            (px(gap), px(pixels::MASCOT_WIDTH))
+            (px(gap), px(pixels::MASCOT_WIDTH), CAP_RIGHT_PADDING)
         } else {
-            (px(VIRTUAL_NOTCH_WIDTH), pixels::counter_slot_width(count))
+            (
+                px(VIRTUAL_NOTCH_WIDTH),
+                pixels::counter_slot_width(count),
+                VIRTUAL_CAP_RIGHT_PADDING,
+            )
         };
         let cap_height = if display.notch_height > 0. {
             display.notch_height
         } else {
             display.menu_bar_height.clamp(20., VIRTUAL_CAP_HEIGHT)
         };
-        let compact_width = (px(CAP_LEFT_PADDING + CAP_RIGHT_PADDING + pixels::MASCOT_WIDTH)
+        let compact_width = (px(CAP_LEFT_PADDING + cap_right_padding + pixels::MASCOT_WIDTH)
             + cap_gap
             + counter_slot)
             .min(px(display.width));
@@ -126,6 +132,7 @@ impl Layout {
             ),
             cap_gap,
             counter_slot,
+            cap_right_padding,
             cap_height: px(cap_height),
         }
     }
@@ -803,9 +810,9 @@ impl Render for Island {
             .pl(px(
                 CAP_LEFT_PADDING + (EXPANDED_CAP_PADDING - CAP_LEFT_PADDING) * progress
             ))
-            .pr(px(
-                CAP_RIGHT_PADDING + (EXPANDED_CAP_PADDING - CAP_RIGHT_PADDING) * progress
-            ))
+            .pr(px(layout.cap_right_padding
+                + (EXPANDED_CAP_PADDING - layout.cap_right_padding)
+                    * progress))
             .flex()
             .items_center()
             .cursor_pointer()
@@ -1132,6 +1139,7 @@ mod tests {
         assert_eq!(layout.cap_gap, px(188.));
         assert_eq!(layout.cap_height, px(37.));
         assert_eq!(layout.compact, size(px(264.), px(37.)));
+        assert_eq!(layout.cap_right_padding, 6.);
         assert_eq!(layout.expanded, size(px(440.), px(249.)));
         assert_eq!(
             Layout::new(display(true), 100).expanded,
@@ -1142,13 +1150,14 @@ mod tests {
             Layout::new(display(true), 1).expanded
         );
         let virtual_island = Layout::new(display(false), 3);
-        assert_eq!(virtual_island.compact, size(px(84.), px(24.)));
+        assert_eq!(virtual_island.compact, size(px(160.), px(24.)));
+        assert_eq!(virtual_island.cap_right_padding, 10.);
         for count in [0, 1, 9, 10, 99, 100, usize::MAX] {
             let virtual_island = Layout::new(display(false), count);
-            assert_eq!(virtual_island.cap_gap, px(24.));
+            assert_eq!(virtual_island.cap_gap, px(96.));
             assert_eq!(
                 virtual_island.compact.width,
-                px(if count > 99 { 92. } else { 84. })
+                px(if count > 99 { 168. } else { 160. })
             );
             assert_eq!(Layout::new(display(true), count).compact, layout.compact);
         }
