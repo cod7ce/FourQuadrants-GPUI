@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1000">
+  <defs>
+    <!-- Offset rows give a diagonal print screen without rotating the artwork. -->
+    <pattern id="screen" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="2.85" fill="white"/>
+      <circle cx="9" cy="9" r="2.85" fill="white"/>
+    </pattern>
+    <mask id="ink" maskUnits="userSpaceOnUse" x="0" y="0" width="1440" height="1000">
+      <rect width="1440" height="1000" fill="url(#screen)"/>
+    </mask>
+    <linearGradient id="heat" gradientUnits="userSpaceOnUse" x1="1270" y1="180" x2="850" y2="980">
+      <stop stop-color="#ff5a1f" stop-opacity=".22"/>
+      <stop offset=".33" stop-color="#ff9b3d" stop-opacity=".78"/>
+      <stop offset=".67" stop-color="#ffe1b8"/>
+      <stop offset="1" stop-color="#ff5a1f" stop-opacity=".68"/>
+    </linearGradient>
+    <filter id="bloom" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1840" height="1400">
+      <feGaussianBlur stdDeviation="50"/>
+    </filter>
+    <filter id="core" filterUnits="userSpaceOnUse" x="-100" y="-100" width="1640" height="1200">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <path id="plume" d="M510 1190 C620 933 1020 976 1116 772 S972 550 1092 383 S1414 295 1560 97" fill="none"/>
+  </defs>
+  <g xmlns:xlink="http://www.w3.org/1999/xlink" stroke="url(#heat)">
+    <use xlink:href="#plume" stroke-width="205" filter="url(#bloom)" opacity=".17"/>
+    <g mask="url(#ink)">
+      <use xlink:href="#plume" stroke-width="320" filter="url(#bloom)" opacity=".85"/>
+      <use xlink:href="#plume" stroke-width="92" filter="url(#core)"/>
+    </g>
+  </g>
+</svg>

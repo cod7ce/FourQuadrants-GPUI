@@ -3165,6 +3165,8 @@ impl Workspace {
     ) -> AnyElement {
         let p = self.palette(window);
         let en = self.doc.settings.language == "en";
+        let translucent_cards = self.doc.settings.glass
+            && self.doc.settings.workspace_theme == model::WorkspaceTheme::VerdantHalftone;
         let mut tasks = self
             .doc
             .tasks
@@ -3202,7 +3204,13 @@ impl Workspace {
             .rounded(px(6.))
             .border_1()
             .border_color(p.border)
-            .bg(p.surface)
+            .bg(if translucent_cards {
+                p.card.opacity(if p.dark { 0.66 } else { 0.72 })
+            } else if self.doc.settings.workspace_theme == model::WorkspaceTheme::RisoHalftone {
+                p.card.opacity(0.70)
+            } else {
+                p.surface
+            })
             .overflow_hidden()
             .on_drag_move(
                 cx.listener(move |this, event: &DragMoveEvent<DragTask>, _, cx| {
@@ -4325,6 +4333,35 @@ impl Workspace {
                 .bottom_0()
                 .bg(p.bg),
         );
+        let artwork = match self.doc.settings.workspace_theme {
+            model::WorkspaceTheme::HalftoneSun => Some(("halftone-sun.svg", 0.42)),
+            model::WorkspaceTheme::EmberHalftone => {
+                Some(("ember-halftone.svg", if p.dark { 0.65 } else { 0.40 }))
+            }
+            model::WorkspaceTheme::VerdantHalftone => {
+                Some(("verdant-halftone.svg", if p.dark { 0.65 } else { 0.30 }))
+            }
+            model::WorkspaceTheme::RisoHalftone => {
+                Some(("riso-halftone.png", if p.dark { 0.55 } else { 0.86 }))
+            }
+            _ => None,
+        };
+        if let Some((asset, opacity)) = artwork {
+            outer = outer.child(
+                div()
+                    .absolute()
+                    .left(content_left)
+                    .top_0()
+                    .right_0()
+                    .bottom_0()
+                    .opacity(opacity)
+                    .child(
+                        img(ImageSource::Resource(Resource::Embedded(asset.into())))
+                            .size_full()
+                            .object_fit(ObjectFit::Cover),
+                    ),
+            );
+        }
         if let Some(path) = &self.background_render {
             let fit = match self.doc.settings.background_fill.as_str() {
                 "fit" => ObjectFit::Contain,

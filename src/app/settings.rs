@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -203,8 +203,6 @@ impl SliderField {
 enum SettingsTab {
     #[default]
     Appearance,
-    Window,
-    Background,
     Tags,
     Parsing,
     Data,
@@ -216,8 +214,6 @@ impl SettingsTab {
     fn id(self) -> &'static str {
         match self {
             Self::Appearance => "appearance",
-            Self::Window => "window",
-            Self::Background => "background",
             Self::Tags => "tags",
             Self::Parsing => "parsing",
             Self::Data => "data",
@@ -229,9 +225,6 @@ impl SettingsTab {
 
 pub struct SettingsEditor {
     active_tab: SettingsTab,
-    background_opacity: SliderField,
-    background_blur: SliderField,
-    background_scrim: SliderField,
     tag_name: Entity<InputState>,
     tag_color: Entity<InputState>,
     selected_tag: Option<Tag>,
@@ -250,7 +243,6 @@ pub struct SettingsEditor {
     preview_version: u64,
     builtin_tag: String,
     last_settings: Settings,
-    picking_background: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -259,9 +251,6 @@ impl SettingsEditor {
         let s = &doc.settings;
         Self {
             active_tab: SettingsTab::default(),
-            background_opacity: BackgroundSetting::Opacity.slider(s, cx),
-            background_blur: BackgroundSetting::Blur.slider(s, cx),
-            background_scrim: BackgroundSetting::Scrim.slider(s, cx),
             tag_name: field("", theme::tr(s, "标签名称", "Tag name"), false, window, cx),
             tag_color: field("#8B7DD8", "#RRGGBB", false, window, cx),
             selected_tag: None,
@@ -292,7 +281,6 @@ impl SettingsEditor {
             preview_version: 0,
             builtin_tag: s.builtin_parse_tag_name.clone(),
             last_settings: s.clone(),
-            picking_background: false,
             _subscriptions: Vec::new(),
         }
     }
@@ -304,14 +292,6 @@ impl SettingsEditor {
             self.rule_name.clone(),
             self.rule_pattern.clone(),
             self.preview.clone(),
-        ]
-    }
-
-    fn appearance_sliders(&self) -> [(BackgroundSetting, SliderField); 3] {
-        [
-            (BackgroundSetting::Opacity, self.background_opacity.clone()),
-            (BackgroundSetting::Blur, self.background_blur.clone()),
-            (BackgroundSetting::Scrim, self.background_scrim.clone()),
         ]
     }
 
@@ -332,11 +312,6 @@ impl SettingsEditor {
         }
         if old.builtin_parse_tag_name != new.builtin_parse_tag_name {
             self.builtin_tag = new.builtin_parse_tag_name.clone();
-        }
-        for (kind, slider) in self.appearance_sliders() {
-            if kind.current(old) != kind.current(new) {
-                slider.set_value(kind.current(new), window, cx);
-            }
         }
         self.last_settings = new.clone();
         if let Some(selected) = self.selected_tag.clone() {
@@ -660,82 +635,8 @@ fn color_hex(value: &str) -> Result<u32> {
     Ok(u32::from_str_radix(value, 16)?)
 }
 
-#[derive(Clone, Copy)]
-enum BackgroundSetting {
-    Opacity,
-    Blur,
-    Scrim,
-}
-impl BackgroundSetting {
-    fn unit(self) -> &'static str {
-        match self {
-            Self::Blur => "px",
-            Self::Opacity | Self::Scrim => "%",
-        }
-    }
-    fn slider(self, settings: &Settings, cx: &mut App) -> SliderField {
-        SliderField::new(self.current(settings), self.limits(), cx)
-    }
-    fn limits(self) -> (f32, f32, f32) {
-        match self {
-            Self::Opacity => (0., 100., 5.),
-            Self::Blur => (0., 40., 2.),
-            Self::Scrim => (0., 100., 5.),
-        }
-    }
-    fn current(self, s: &Settings) -> f32 {
-        match self {
-            Self::Opacity => s.background_opacity * 100.,
-            Self::Blur => s.background_blur,
-            Self::Scrim => s.background_scrim * 100.,
-        }
-    }
-    fn write(self, s: &mut Settings, value: f32) {
-        match self {
-            Self::Opacity => s.background_opacity = value / 100.,
-            Self::Blur => s.background_blur = value,
-            Self::Scrim => s.background_scrim = value / 100.,
-        }
-    }
-}
-
 impl Workspace {
-    fn settings_number(
-        &self,
-        kind: BackgroundSetting,
-        label: &str,
-        state: &SliderField,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        state.render(label, kind.unit(), p, cx)
-    }
-
     fn subscribe_settings_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for (kind, slider) in self.settings_editor.appearance_sliders() {
-            let state = slider.state.clone();
-            let subscription =
-                cx.subscribe_in(&state, window, move |this, _, event, window, cx| {
-                    let SliderEvent::Change(value) = event;
-                    let Some(value) = slider.accept_change(value.start(), window, cx) else {
-                        return;
-                    };
-                    if (kind.current(&this.doc.settings) - value).abs() > 0.0001 {
-                        // Commit each distinct step through the existing atomic save path.
-                        // Keeping no pending document changes makes close/history safe.
-                        this.change(cx, |doc| {
-                            kind.write(&mut doc.settings, value);
-                            Ok(())
-                        });
-                        this.apply_theme(window, cx);
-                    }
-                    // On save failure restore the committed value; keep change's error.
-                    // Also absorb percentage conversion rounding before the next event.
-                    slider.set_value(kind.current(&this.doc.settings), window, cx);
-                    cx.notify();
-                });
-            self.settings_editor._subscriptions.push(subscription);
-        }
         for slider in [
             self.settings_editor.rule_issue.clone(),
             self.settings_editor.rule_title.clone(),
@@ -751,83 +652,6 @@ impl Workspace {
             });
             self.settings_editor._subscriptions.push(subscription);
         }
-    }
-
-    fn choose_background(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_editor.picking_background {
-            return;
-        }
-        self.settings_editor.picking_background = true;
-        let directory = self
-            .store
-            .path
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join("Backgrounds");
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(
-                self.t(
-                    "选择背景图片（PNG、JPEG、WebP、GIF）",
-                    "Choose a background image (PNG, JPEG, WebP, GIF)",
-                )
-                .into(),
-            ),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result: Result<Option<PathBuf>> = async {
-                let Some(path) = receiver.await??.and_then(|paths| paths.into_iter().next()) else {
-                    return Ok(None);
-                };
-                cx.background_executor()
-                    .spawn(async move {
-                        let extension = path
-                            .extension()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("")
-                            .to_ascii_lowercase();
-                        ensure!(
-                            matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"),
-                            "请选择 PNG、JPEG、WebP 或 GIF / Choose PNG, JPEG, WebP or GIF"
-                        );
-                        ensure!(
-                            std::fs::metadata(&path)?.is_file(),
-                            "所选路径不是文件 / Selection is not a file"
-                        );
-                        std::fs::create_dir_all(&directory)?;
-                        let destination =
-                            directory.join(format!("{}.{}", Uuid::new_v4(), extension));
-                        std::fs::copy(&path, &destination)?;
-                        Ok(Some(destination))
-                    })
-                    .await
-            }
-            .await;
-            let _ = this.update(cx, |this, cx| {
-                this.settings_editor.picking_background = false;
-                match result {
-                    Ok(Some(path)) => {
-                        this.change(cx, |doc| {
-                            doc.settings.background_image =
-                                Some(path.to_string_lossy().into_owned());
-                            Ok(())
-                        });
-                        if this.error.is_some() {
-                            let _ = std::fs::remove_file(path);
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        this.error = Some(format!("背景图片 / Background image: {error:#}"))
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
     }
 
     fn save_settings_tag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1051,8 +875,6 @@ impl Workspace {
         let mut tabs = div().flex().flex_wrap().flex_shrink_0().gap_1().pb_3();
         for (tab, zh, en) in [
             (SettingsTab::Appearance, "外观", "Appearance"),
-            (SettingsTab::Window, "窗口", "Window"),
-            (SettingsTab::Background, "背景", "Background"),
             (SettingsTab::Tags, "标签", "Tags"),
             (SettingsTab::Parsing, "解析", "Parsing"),
             (SettingsTab::Data, "数据", "Data"),
@@ -1082,8 +904,6 @@ impl Workspace {
         }
         let content = match active_tab {
             SettingsTab::Appearance => self.settings_appearance(&s, p, cx),
-            SettingsTab::Window => self.settings_window(&s, p, cx),
-            SettingsTab::Background => self.settings_background(&s, p, cx),
             SettingsTab::Tags => self.settings_tags(p, cx),
             SettingsTab::Parsing => self.settings_rules(&s, p, cx),
             SettingsTab::Data => self.settings_storage(p, cx),
@@ -1195,37 +1015,98 @@ impl Workspace {
                     })),
             );
         }
-        let dark = p.dark;
-        let mut themes = div().flex().flex_wrap().gap_2();
+        let mut themes = div().flex().flex_wrap().gap(px(8.));
         for theme in crate::model::WorkspaceTheme::ALL {
             let selected = s.workspace_theme == theme;
-            let colors = theme.colors(dark);
+            let colors = theme.colors(p.dark);
+            let artwork = theme.artwork(p.dark);
+            let inks =
+                artwork
+                    .map(|art| art.inks)
+                    .unwrap_or([colors.text, colors.accent, colors.link]);
             let label = theme.label();
-            let key = theme.label().to_ascii_lowercase();
+            let key = label.to_ascii_lowercase();
+            let field = div().relative().flex_1().w_full().overflow_hidden();
+            let field = if let Some(art) = artwork {
+                // Crop the right-hand ink field into the narrow portrait sample.
+                field.child(
+                    img(ImageSource::Resource(Resource::Embedded(art.asset.into())))
+                        .absolute()
+                        .right_0()
+                        .top_0()
+                        .h_full()
+                        .w(px(128.))
+                        .object_fit(ObjectFit::Cover),
+                )
+            } else {
+                field.bg(linear_gradient(
+                    155.,
+                    linear_color_stop(rgb(colors.surface), 0.),
+                    linear_color_stop(rgb(colors.accent), 1.),
+                ))
+            };
             themes = themes.child(
-                chip(
-                    SharedString::from(format!("settings-palette-{key}")),
-                    label.to_owned(),
-                    p,
-                )
-                .border_1()
-                .border_color(if selected { p.accent } else { p.border })
-                .bg(if selected { p.selected } else { p.subtle })
-                .text_color(if selected { p.accent } else { p.text })
-                .child(
-                    div()
-                        .ml_1()
-                        .size(px(8.))
-                        .rounded_full()
-                        .bg(gpui::rgb(colors.accent)),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.change(cx, |doc| {
-                        doc.settings.workspace_theme = theme;
-                        Ok(())
-                    });
-                    this.apply_theme(window, cx);
-                })),
+                div()
+                    .id(SharedString::from(format!("settings-palette-{key}")))
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .w(px(68.))
+                    .h(px(180.))
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(if selected { p.accent } else { p.border })
+                    .bg(rgb(colors.surface))
+                    .text_color(rgb(colors.text))
+                    .cursor_pointer()
+                    .hover(move |el| el.border_color(p.accent))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .h(px(39.))
+                            .px(px(6.))
+                            .text_size(px(10.))
+                            .line_height(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .children(label.split_whitespace().map(|word| div().child(word))),
+                    )
+                    .child(field)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .rounded(px(6.))
+                            .overflow_hidden()
+                            .child(div().h(px(8.)).bg(rgb(colors.panel)))
+                            .children(inks.map(|color| div().h(px(14.)).bg(rgb(color)))),
+                    )
+                    .when(selected, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .right(px(3.))
+                                .bottom(px(3.))
+                                .size(px(15.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(rgb(colors.text))
+                                .text_color(rgb(colors.surface))
+                                .child(glyph(IconName::Check).with_size(px(11.))),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.change(cx, |doc| {
+                            doc.settings.workspace_theme = theme;
+                            Ok(())
+                        });
+                        this.apply_theme(window, cx);
+                    })),
             );
         }
         let mut languages = div().flex().flex_wrap().items_center().gap_2();
@@ -1274,7 +1155,44 @@ impl Workspace {
                 )
                 .child(modes),
         )
-        .child(themes)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(self.t("主题", "Theme").to_owned()),
+                )
+                .child(themes),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(self.t("窗口", "Window").to_owned()),
+                )
+                .child(
+                    Switch::new("settings-glass")
+                        .small()
+                        .checked(s.glass)
+                        .label(self.t("玻璃效果", "Glass effect").to_owned())
+                        .on_click(cx.listener(|this, value: &bool, window, cx| {
+                            this.change(cx, |doc| {
+                                doc.settings.glass = *value;
+                                Ok(())
+                            });
+                            this.apply_theme(window, cx);
+                        })),
+                ),
+        )
         .child(
             div()
                 .flex()
@@ -1320,174 +1238,6 @@ impl Workspace {
                             })
                         })),
                 ),
-        )
-        .into_any_element()
-    }
-
-    fn settings_window(&self, s: &Settings, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        section(
-            self.t("窗口", "Window"),
-            self.t(
-                "使用半透明背景和轻微的窗后模糊效果。",
-                "Use translucent backgrounds with subtle backdrop blur.",
-            ),
-            p,
-        )
-        .child(
-            Switch::new("settings-glass")
-                .small()
-                .checked(s.glass)
-                .label(self.t("玻璃效果", "Glass effect").to_owned())
-                .on_click(cx.listener(|this, value: &bool, window, cx| {
-                    this.change(cx, |doc| {
-                        doc.settings.glass = *value;
-                        Ok(())
-                    });
-                    this.apply_theme(window, cx);
-                })),
-        )
-        .into_any_element()
-    }
-
-    fn settings_background(&self, s: &Settings, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let filename = s
-            .background_image
-            .as_deref()
-            .and_then(|path| Path::new(path).file_name())
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.t("尚未设置背景图片", "No background image").into());
-        let mut fills = div().flex().flex_wrap().gap_2();
-        for (value, zh, en) in [
-            ("fill", "填充", "Fill"),
-            ("fit", "适应", "Fit"),
-            ("tile", "平铺", "Tile"),
-            ("stretch", "拉伸", "Stretch"),
-        ] {
-            fills = fills.child(
-                chip(
-                    SharedString::from(format!("settings-background-fill-{value}")),
-                    self.t(zh, en).to_owned(),
-                    p,
-                )
-                .border_1()
-                .border_color(p.border)
-                .bg(if s.background_fill == value {
-                    p.selected
-                } else {
-                    p.subtle
-                })
-                .text_color(if s.background_fill == value {
-                    p.accent
-                } else {
-                    p.text
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change(cx, |doc| {
-                        doc.settings.background_fill = value.into();
-                        Ok(())
-                    })
-                })),
-            );
-        }
-        section(
-            self.t("背景图片", "Background image"),
-            self.t(
-                "图片会复制到应用数据目录，原始文件可以移动。",
-                "Images are copied into app storage, so the original can move.",
-            ),
-            p,
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_2()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.subtle)
-                .text_size(px(12.))
-                .text_color(p.muted)
-                .child(glyph(IconName::File))
-                .child(div().flex_1().min_w_0().truncate().child(filename)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(
-                    chip(
-                        "settings-choose-background",
-                        if self.settings_editor.picking_background {
-                            self.t("正在选择…", "Choosing…")
-                        } else {
-                            self.t("选择图片", "Choose image")
-                        }
-                        .to_owned(),
-                        p,
-                    )
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.choose_background(window, cx)),
-                    ),
-                )
-                .when(s.background_image.is_some(), |el| {
-                    el.child(
-                        chip(
-                            "settings-remove-background",
-                            self.t("移除图片", "Remove image").to_owned(),
-                            p,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.change(cx, |doc| {
-                                doc.settings.background_image = None;
-                                Ok(())
-                            })
-                        })),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_4()
-                .child(self.settings_number(
-                    BackgroundSetting::Opacity,
-                    self.t("图片不透明度", "Image opacity"),
-                    &self.settings_editor.background_opacity,
-                    p,
-                    cx,
-                ))
-                .child(self.settings_number(
-                    BackgroundSetting::Blur,
-                    self.t("图片模糊半径", "Image blur radius"),
-                    &self.settings_editor.background_blur,
-                    p,
-                    cx,
-                ))
-                .child(self.settings_number(
-                    BackgroundSetting::Scrim,
-                    self.t("遮罩强度", "Scrim strength"),
-                    &self.settings_editor.background_scrim,
-                    p,
-                    cx,
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child(self.t("显示方式", "Image layout").to_owned()),
-                )
-                .child(fills),
         )
         .into_any_element()
     }

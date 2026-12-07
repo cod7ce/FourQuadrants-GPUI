@@ -246,6 +246,26 @@ impl AssetSource for Assets {
                 "../assets/icons/pin.svg"
             ))));
         }
+        if path == "halftone-sun.svg" {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../assets/halftone-sun.svg"
+            ))));
+        }
+        if path == "ember-halftone.svg" {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../assets/ember-halftone.svg"
+            ))));
+        }
+        if path == "verdant-halftone.svg" {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../assets/verdant-halftone.svg"
+            ))));
+        }
+        if path == "riso-halftone.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../assets/riso-halftone.png"
+            ))));
+        }
         ComponentAssets.load(path)
     }
 
@@ -262,6 +282,10 @@ impl AssetSource for Assets {
             "icons/notes.svg",
             "icons/trash.svg",
             "icons/pin.svg",
+            "halftone-sun.svg",
+            "ember-halftone.svg",
+            "verdant-halftone.svg",
+            "riso-halftone.png",
         ] {
             if asset.starts_with(path) {
                 paths.push(asset.into());

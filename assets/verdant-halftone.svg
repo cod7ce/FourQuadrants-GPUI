@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1000">
+  <defs>
+    <pattern id="screen" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="2.85" fill="white"/>
+      <circle cx="9" cy="9" r="2.85" fill="white"/>
+    </pattern>
+    <mask id="ink" maskUnits="userSpaceOnUse" x="0" y="0" width="1440" height="1000">
+      <rect width="1440" height="1000" fill="url(#screen)"/>
+    </mask>
+    <linearGradient id="leaflight" gradientUnits="userSpaceOnUse" x1="1280" y1="130" x2="800" y2="980">
+      <stop stop-color="#a8e063" stop-opacity=".18"/>
+      <stop offset=".32" stop-color="#75d887" stop-opacity=".76"/>
+      <stop offset=".68" stop-color="#d4ef8e"/>
+      <stop offset="1" stop-color="#4f9e70" stop-opacity=".72"/>
+    </linearGradient>
+    <filter id="bloom" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1840" height="1400">
+      <feGaussianBlur stdDeviation="52"/>
+    </filter>
+    <filter id="core" filterUnits="userSpaceOnUse" x="-100" y="-100" width="1640" height="1200">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <path id="plume" d="M540 1200 C650 980 940 970 1055 790 S875 575 1050 420 S1408 330 1550 80" fill="none"/>
+  </defs>
+  <g xmlns:xlink="http://www.w3.org/1999/xlink" stroke="url(#leaflight)">
+    <use xlink:href="#plume" stroke-width="210" filter="url(#bloom)" opacity=".18"/>
+    <g mask="url(#ink)">
+      <use xlink:href="#plume" stroke-width="320" filter="url(#bloom)" opacity=".84"/>
+      <use xlink:href="#plume" stroke-width="92" filter="url(#core)"/>
+    </g>
+  </g>
+</svg>

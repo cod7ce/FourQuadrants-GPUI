@@ -1,4 +1,5 @@
-//! Workspace color values from MonoCode. See docs/licenses/monocode.txt.
+//! The original eleven workspace palettes are from MonoCode (docs/licenses/monocode.txt).
+//! Halftone Sun pairs warm paper with an original screened sunset illustration.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -16,6 +17,14 @@ pub enum WorkspaceTheme {
     Glacier,
     Arcade,
     Ink,
+    #[serde(rename = "halftone-sun")]
+    HalftoneSun,
+    #[serde(rename = "ember-halftone")]
+    EmberHalftone,
+    #[serde(rename = "verdant-halftone")]
+    VerdantHalftone,
+    #[serde(rename = "riso-halftone")]
+    RisoHalftone,
 }
 
 #[derive(Clone, Copy)]
@@ -28,8 +37,42 @@ pub struct WorkspaceColors {
     pub link: u32,
 }
 
+#[derive(Clone, Copy)]
+pub struct ThemeArtwork {
+    pub asset: &'static str,
+    pub opacity: f32,
+    pub inks: [u32; 3],
+}
+
 impl WorkspaceTheme {
-    pub const ALL: [Self; 11] = [
+    pub fn artwork(self, dark: bool) -> Option<ThemeArtwork> {
+        let (asset, opacity, inks) = match self {
+            Self::HalftoneSun => ("halftone-sun.svg", 0.42, [0xffd23f, 0xef6f26, 0xa32d0c]),
+            Self::EmberHalftone => (
+                "ember-halftone.svg",
+                if dark { 0.65 } else { 0.40 },
+                [0xffe1b8, 0xff9b3d, 0xff5a1f],
+            ),
+            Self::VerdantHalftone => (
+                "verdant-halftone.svg",
+                if dark { 0.65 } else { 0.30 },
+                [0xa8e063, 0x75d887, 0x4f9e70],
+            ),
+            Self::RisoHalftone => (
+                "riso-halftone.png",
+                if dark { 0.55 } else { 0.86 },
+                [0xffb800, 0xff4f7b, 0x3a5bff],
+            ),
+            _ => return None,
+        };
+        Some(ThemeArtwork {
+            asset,
+            opacity,
+            inks,
+        })
+    }
+
+    pub const ALL: [Self; 15] = [
         Self::Default,
         Self::Harbor,
         Self::Moss,
@@ -41,6 +84,10 @@ impl WorkspaceTheme {
         Self::Glacier,
         Self::Arcade,
         Self::Ink,
+        Self::HalftoneSun,
+        Self::EmberHalftone,
+        Self::VerdantHalftone,
+        Self::RisoHalftone,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -55,6 +102,10 @@ impl WorkspaceTheme {
             Self::Glacier => "Glacier",
             Self::Arcade => "Arcade",
             Self::Ink => "Ink",
+            Self::HalftoneSun => "Halftone Sun",
+            Self::EmberHalftone => "Ember Halftone",
+            Self::VerdantHalftone => "Verdant Halftone",
+            Self::RisoHalftone => "Riso Halftone",
         }
     }
 
@@ -82,6 +133,30 @@ impl WorkspaceTheme {
             (Self::Arcade, false) => [0xf5f2fc, 0xffffff, 0xffffff, 0x231a3a, 0xc2189a, 0x0a7f90],
             (Self::Ink, true) => [0x000000, 0x000000, 0x0a0a0a, 0xf5f5f5, 0x7aa7ff, 0x9cc0ff],
             (Self::Ink, false) => [0xffffff, 0xffffff, 0xffffff, 0x000000, 0x0050d8, 0x0040b0],
+            (Self::HalftoneSun, true) => {
+                [0x1b100d, 0x251712, 0x2e1c15, 0xffe9c4, 0xffd23f, 0xffe9c4]
+            }
+            (Self::HalftoneSun, false) => {
+                [0xfff4e0, 0xffe9c4, 0xfff8ec, 0x3c2116, 0xef6f26, 0xa32d0c]
+            }
+            (Self::EmberHalftone, true) => {
+                [0x120806, 0x1a0b07, 0x24130d, 0xffe8cf, 0xff9b3d, 0xffb970]
+            }
+            (Self::EmberHalftone, false) => {
+                [0xfff2df, 0xffe5c4, 0xfff8ed, 0x351b12, 0xdb4c19, 0xa32d0c]
+            }
+            (Self::VerdantHalftone, true) => {
+                [0x09140e, 0x101f15, 0x182b1b, 0xe2efdc, 0xa8e063, 0xc2e79f]
+            }
+            (Self::VerdantHalftone, false) => {
+                [0xf0f5e9, 0xe7efdc, 0xf9fcf4, 0x263227, 0x4f8d3d, 0x387136]
+            }
+            (Self::RisoHalftone, true) => {
+                [0x151722, 0x202231, 0x292c3d, 0xf6f1e7, 0xffb800, 0x718bff]
+            }
+            (Self::RisoHalftone, false) => {
+                [0xf6f1e7, 0xf1e9da, 0xf6f1e7, 0x171719, 0xffb800, 0x3a5bff]
+            }
         };
         WorkspaceColors {
             surface,
