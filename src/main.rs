@@ -194,6 +194,23 @@ fn init_menu_commands(cx: &mut App) {
 /// Component icons and project artwork embedded in the binary.
 struct Assets;
 
+macro_rules! embedded_artwork {
+    ($($file:literal),+ $(,)?) => {
+        &[$(($file, include_bytes!(concat!("../assets/", $file)))),+]
+    };
+}
+
+const THEME_IMAGES: &[(&str, &[u8])] = embedded_artwork![
+    "halftone-sun.png",
+    "halftone-sun-preview.png",
+    "ember-halftone.png",
+    "ember-halftone-preview.png",
+    "verdant-halftone.png",
+    "verdant-halftone-preview.png",
+    "riso-halftone.png",
+    "riso-halftone-preview.png",
+];
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if path == "app-icon.png" {
@@ -246,25 +263,8 @@ impl AssetSource for Assets {
                 "../assets/icons/pin.svg"
             ))));
         }
-        if path == "halftone-sun.svg" {
-            return Ok(Some(Cow::Borrowed(include_bytes!(
-                "../assets/halftone-sun.svg"
-            ))));
-        }
-        if path == "ember-halftone.svg" {
-            return Ok(Some(Cow::Borrowed(include_bytes!(
-                "../assets/ember-halftone.svg"
-            ))));
-        }
-        if path == "verdant-halftone.svg" {
-            return Ok(Some(Cow::Borrowed(include_bytes!(
-                "../assets/verdant-halftone.svg"
-            ))));
-        }
-        if path == "riso-halftone.png" {
-            return Ok(Some(Cow::Borrowed(include_bytes!(
-                "../assets/riso-halftone.png"
-            ))));
+        if let Some(&(_, bytes)) = THEME_IMAGES.iter().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
         }
         ComponentAssets.load(path)
     }
@@ -282,11 +282,10 @@ impl AssetSource for Assets {
             "icons/notes.svg",
             "icons/trash.svg",
             "icons/pin.svg",
-            "halftone-sun.svg",
-            "ember-halftone.svg",
-            "verdant-halftone.svg",
-            "riso-halftone.png",
-        ] {
+        ]
+        .into_iter()
+        .chain(THEME_IMAGES.iter().map(|&(name, _)| name))
+        {
             if asset.starts_with(path) {
                 paths.push(asset.into());
             }

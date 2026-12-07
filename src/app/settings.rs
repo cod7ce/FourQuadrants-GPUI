@@ -1024,19 +1024,22 @@ impl Workspace {
                 artwork
                     .map(|art| art.inks)
                     .unwrap_or([colors.text, colors.accent, colors.link]);
+            let last_ink = inks.len() - 1;
             let label = theme.label();
             let key = label.to_ascii_lowercase();
             let field = div().relative().flex_1().w_full().overflow_hidden();
             let field = if let Some(art) = artwork {
                 // Crop the right-hand ink field into the narrow portrait sample.
                 field.child(
-                    img(ImageSource::Resource(Resource::Embedded(art.asset.into())))
-                        .absolute()
-                        .right_0()
-                        .top_0()
-                        .h_full()
-                        .w(px(128.))
-                        .object_fit(ObjectFit::Cover),
+                    img(ImageSource::Resource(Resource::Embedded(
+                        art.preview_asset.into(),
+                    )))
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .h_full()
+                    .w(px(128.))
+                    .object_fit(ObjectFit::Cover),
                 )
             } else {
                 field.bg(linear_gradient(
@@ -1079,10 +1082,13 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .rounded(px(6.))
-                            .overflow_hidden()
                             .child(div().h(px(8.)).bg(rgb(colors.panel)))
-                            .children(inks.map(|color| div().h(px(14.)).bg(rgb(color)))),
+                            .children(inks.into_iter().enumerate().map(|(index, color)| {
+                                div()
+                                    .h(px(14.))
+                                    .bg(rgb(color))
+                                    .when(index == last_ink, |el| el.rounded_b(px(6.)))
+                            })),
                     )
                     .when(selected, |el| {
                         el.child(

@@ -4316,14 +4316,19 @@ impl Render for Workspace {
         // A folded rail shares the toolbar and content backdrop. An expanded
         // sidebar supplies its own tint.
         let content_left = if collapsed { 0. } else { SIDEBAR_WIDTH };
-        self.window_background_layer(p, px(content_left))
+        self.window_background_layer(p, px(content_left), true)
             .child(root.relative())
             .children(self.confetti.overlay(window, p))
     }
 }
 
 impl Workspace {
-    fn window_background_layer(&self, p: Palette, content_left: Pixels) -> Div {
+    fn window_background_layer(
+        &self,
+        p: Palette,
+        content_left: Pixels,
+        include_workspace_images: bool,
+    ) -> Div {
         let mut outer = div().relative().size_full().overflow_hidden().child(
             div()
                 .absolute()
@@ -4333,20 +4338,10 @@ impl Workspace {
                 .bottom_0()
                 .bg(p.bg),
         );
-        let artwork = match self.doc.settings.workspace_theme {
-            model::WorkspaceTheme::HalftoneSun => Some(("halftone-sun.svg", 0.42)),
-            model::WorkspaceTheme::EmberHalftone => {
-                Some(("ember-halftone.svg", if p.dark { 0.65 } else { 0.40 }))
-            }
-            model::WorkspaceTheme::VerdantHalftone => {
-                Some(("verdant-halftone.svg", if p.dark { 0.65 } else { 0.30 }))
-            }
-            model::WorkspaceTheme::RisoHalftone => {
-                Some(("riso-halftone.png", if p.dark { 0.55 } else { 0.86 }))
-            }
-            _ => None,
-        };
-        if let Some((asset, opacity)) = artwork {
+        if !include_workspace_images {
+            return outer;
+        }
+        if let Some(art) = self.doc.settings.workspace_theme.artwork(p.dark) {
             outer = outer.child(
                 div()
                     .absolute()
@@ -4354,9 +4349,9 @@ impl Workspace {
                     .top_0()
                     .right_0()
                     .bottom_0()
-                    .opacity(opacity)
+                    .opacity(art.opacity)
                     .child(
-                        img(ImageSource::Resource(Resource::Embedded(asset.into())))
+                        img(ImageSource::Resource(Resource::Embedded(art.asset.into())))
                             .size_full()
                             .object_fit(ObjectFit::Cover),
                     ),

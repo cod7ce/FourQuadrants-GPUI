@@ -848,14 +848,6 @@ impl Render for Island {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .tooltip(move |window, cx| {
-                        Tooltip::new(if en {
-                            format!("{count} pinned tasks")
-                        } else {
-                            format!("{count} 个 Pin 任务")
-                        })
-                        .build(window, cx)
-                    })
                     .child(pixels::counter(
                         count,
                         self.celebration,

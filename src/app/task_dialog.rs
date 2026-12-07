@@ -206,7 +206,7 @@ impl Render for TaskDialog {
                 .child(content);
         workspace
             .read(cx)
-            .window_background_layer(p, px(0.))
+            .window_background_layer(p, px(0.), false)
             .child(root.relative())
             .children(workspace.read(cx).confetti.overlay(window, p))
     }

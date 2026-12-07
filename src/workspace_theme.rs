@@ -40,33 +40,43 @@ pub struct WorkspaceColors {
 #[derive(Clone, Copy)]
 pub struct ThemeArtwork {
     pub asset: &'static str,
+    pub preview_asset: &'static str,
     pub opacity: f32,
     pub inks: [u32; 3],
 }
 
 impl WorkspaceTheme {
     pub fn artwork(self, dark: bool) -> Option<ThemeArtwork> {
-        let (asset, opacity, inks) = match self {
-            Self::HalftoneSun => ("halftone-sun.svg", 0.42, [0xffd23f, 0xef6f26, 0xa32d0c]),
+        let (asset, preview_asset, opacity, inks) = match self {
+            Self::HalftoneSun => (
+                "halftone-sun.png",
+                "halftone-sun-preview.png",
+                0.42,
+                [0xffd23f, 0xef6f26, 0xa32d0c],
+            ),
             Self::EmberHalftone => (
-                "ember-halftone.svg",
+                "ember-halftone.png",
+                "ember-halftone-preview.png",
                 if dark { 0.65 } else { 0.40 },
                 [0xffe1b8, 0xff9b3d, 0xff5a1f],
             ),
             Self::VerdantHalftone => (
-                "verdant-halftone.svg",
+                "verdant-halftone.png",
+                "verdant-halftone-preview.png",
                 if dark { 0.65 } else { 0.30 },
                 [0xa8e063, 0x75d887, 0x4f9e70],
             ),
             Self::RisoHalftone => (
                 "riso-halftone.png",
-                if dark { 0.55 } else { 0.86 },
+                "riso-halftone-preview.png",
+                if dark { 0.45 } else { 0.72 },
                 [0xffb800, 0xff4f7b, 0x3a5bff],
             ),
             _ => return None,
         };
         Some(ThemeArtwork {
             asset,
+            preview_asset,
             opacity,
             inks,
         })
