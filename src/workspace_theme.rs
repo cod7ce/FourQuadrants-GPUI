@@ -99,23 +99,23 @@ impl WorkspaceTheme {
         Self::VerdantHalftone,
         Self::RisoHalftone,
     ];
-    pub fn label(self) -> &'static str {
+    pub fn labels(self) -> (&'static str, &'static str) {
         match self {
-            Self::Default => "Default",
-            Self::Harbor => "Harbor",
-            Self::Moss => "Moss",
-            Self::Ember => "Ember",
-            Self::Orchid => "Orchid",
-            Self::Tidepool => "Tidepool",
-            Self::Dune => "Dune",
-            Self::Rosewood => "Rosewood",
-            Self::Glacier => "Glacier",
-            Self::Arcade => "Arcade",
-            Self::Ink => "Ink",
-            Self::HalftoneSun => "Halftone Sun",
-            Self::EmberHalftone => "Ember Halftone",
-            Self::VerdantHalftone => "Verdant Halftone",
-            Self::RisoHalftone => "Riso Halftone",
+            Self::Default => ("默认", "Default"),
+            Self::Harbor => ("港湾", "Harbor"),
+            Self::Moss => ("苔藓", "Moss"),
+            Self::Ember => ("余烬", "Ember"),
+            Self::Orchid => ("兰花", "Orchid"),
+            Self::Tidepool => ("潮池", "Tidepool"),
+            Self::Dune => ("沙丘", "Dune"),
+            Self::Rosewood => ("玫瑰木", "Rosewood"),
+            Self::Glacier => ("冰川", "Glacier"),
+            Self::Arcade => ("街机", "Arcade"),
+            Self::Ink => ("墨色", "Ink"),
+            Self::HalftoneSun => ("落日印彩", "Halftone Sun"),
+            Self::EmberHalftone => ("余烬印彩", "Ember Halftone"),
+            Self::VerdantHalftone => ("青翠印彩", "Verdant Halftone"),
+            Self::RisoHalftone => ("孔版印彩", "Riso Halftone"),
         }
     }
 

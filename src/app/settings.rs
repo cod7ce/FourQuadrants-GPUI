@@ -1025,8 +1025,12 @@ impl Workspace {
                     .map(|art| art.inks)
                     .unwrap_or([colors.text, colors.accent, colors.link]);
             let last_ink = inks.len() - 1;
-            let label = theme.label();
-            let key = label.to_ascii_lowercase();
+            let label = if s.language == "en" {
+                theme.labels().1
+            } else {
+                theme.labels().0
+            };
+            let key = format!("{theme:?}").to_ascii_lowercase();
             let field = div().relative().flex_1().w_full().overflow_hidden();
             let field = if let Some(art) = artwork {
                 // Crop the right-hand ink field into the narrow portrait sample.
