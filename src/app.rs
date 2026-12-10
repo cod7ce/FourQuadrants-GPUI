@@ -2038,14 +2038,16 @@ impl Workspace {
         let invalid_drop_line = drop_target
             .as_ref()
             .filter(|drop| drop.zone != TaskDropZone::Inside && !drop.valid);
-        let children: Vec<_> = self
-            .doc
-            .children(&id)
+        let direct_children = self.doc.children(&id);
+        let child_count = direct_children.len();
+        let completed_children = direct_children
+            .iter()
+            .filter(|child| child.completed)
+            .count();
+        let children: Vec<_> = direct_children
             .into_iter()
             .filter(|child| self.visible(child, cx))
             .collect();
-        let child_count = children.len();
-        let completed_children = children.iter().filter(|child| child.completed).count();
         let drop_mode = if self.page == Page::All {
             TaskRowDropMode::NestOnly
         } else {
@@ -2192,7 +2194,17 @@ impl Workspace {
                                         )
                                     }),
                             )
-                            .when(child_count > 0, |el| {
+                            .when(child_count > 0 && children.is_empty(), |el| {
+                                el.child(
+                                    optical_label()
+                                        .flex_shrink_0()
+                                        .px(px(3.))
+                                        .text_xs()
+                                        .text_color(p.muted)
+                                        .child(format!("{completed_children}/{child_count}")),
+                                )
+                            })
+                            .when(!children.is_empty(), |el| {
                                 el.child(
                                     div()
                                         .id(SharedString::from(format!("fold-{id}")))
