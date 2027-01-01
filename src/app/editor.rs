@@ -264,6 +264,33 @@ impl TaskEditor {
         }
     }
 
+    pub(super) fn dirty_fields(&self, cx: &App) -> Vec<String> {
+        let draft = self.draft(cx);
+        let mut dirty = Vec::new();
+        if draft.title != self.baseline.title {
+            dirty.push("title".into());
+        }
+        if draft.issue != self.baseline.issue {
+            dirty.push("issue".into());
+        }
+        if draft.notes != self.baseline.notes {
+            dirty.push("notes".into());
+        }
+        if draft.due != self.baseline.due {
+            dirty.push("due".into());
+        }
+        if draft.reminder != self.baseline.reminder {
+            dirty.push("reminder".into());
+        }
+        if draft.week != self.baseline.week {
+            dirty.push("week".into());
+        }
+        if draft.links != self.baseline.links {
+            dirty.push("links".into());
+        }
+        dirty
+    }
+
     pub(super) fn refresh_pristine(&mut self, task: &Task, window: &mut Window, cx: &mut App) {
         let mut draft = self.draft(cx);
         draft.refresh_pristine(

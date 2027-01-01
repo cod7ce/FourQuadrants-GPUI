@@ -1,6 +1,7 @@
 mod calendar;
 mod confetti;
 mod editor;
+mod ipc_server;
 mod island;
 mod notes;
 mod notes_preview;
@@ -252,6 +253,7 @@ pub struct Workspace {
     pub settings_editor: SettingsEditor,
     update_status: crate::native::UpdateStatus,
     updater_task: Option<gpui::Task<()>>,
+    ipc_server: Option<ipc_server::IpcServerHandle>,
     pub status: String,
     pub error: Option<String>,
     pub focus: FocusHandle,
@@ -830,6 +832,7 @@ impl Workspace {
             settings_editor,
             update_status: crate::native::UpdateStatus::default(),
             updater_task: None,
+            ipc_server: None,
             status: String::new(),
             error: None,
             focus: cx.focus_handle(),
@@ -897,6 +900,14 @@ impl Workspace {
         theme::tr(&self.doc.settings, zh, en)
     }
     pub fn change(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Document) -> Result<()>) {
+        let _ = self.try_change(cx, f);
+    }
+
+    pub fn try_change(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Document) -> Result<()>,
+    ) -> Result<()> {
         let mut next = self.doc.clone();
         match f(&mut next)
             .and_then(|_| next.validate())
@@ -927,10 +938,15 @@ impl Workspace {
                 if reminders_changed {
                     self.reconcile_reminders(cx);
                 }
+                cx.notify();
+                Ok(())
             }
-            Err(e) => self.error = Some(e.to_string()),
+            Err(e) => {
+                self.error = Some(e.to_string());
+                cx.notify();
+                Err(e)
+            }
         }
-        cx.notify();
     }
 
     fn resize_font(&mut self, delta: f32, cx: &mut Context<Self>) {

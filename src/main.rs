@@ -483,6 +483,7 @@ fn cli() -> anyhow::Result<()> {
                 view.update(cx, |view, cx| {
                     view.apply_theme(window, cx);
                     view.start_updater(!alternate_store, window, cx);
+                    view.start_ipc_server(window, cx);
                     view.sync_island(cx);
                     view.focus.focus(window);
                 });

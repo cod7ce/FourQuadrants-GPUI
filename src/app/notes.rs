@@ -288,6 +288,10 @@ impl Workspace {
         });
     }
 
+    pub(super) fn note_has_unsaved_draft(&self, cx: &App) -> bool {
+        self.note_editor.loading || self.note_draft(cx) != self.note_editor.baseline
+    }
+
     fn note_draft(&self, cx: &App) -> MarkdownNote {
         let source = self.week_text.read(cx).value().to_string();
         if source == self.note_editor.baseline.source {

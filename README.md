@@ -161,7 +161,11 @@ Sparkle 更新签名与 Apple Developer ID 签名是独立的。当前应用采�
 
 ```text
 src/main.rs           启动、原生菜单、快捷键
+src/bin/si.rs         si 命令行工具与 setup（软链 + Agent Skill 安装）
+src/cli_ops.rs        CLI 与 IPC 共享的纯 Rust 命令解析、校验与执行内核
+src/ipc.rs            0600 本地 Unix Domain Socket 协议与传输层
 src/app.rs            工作区、四象限、议程、拖放
+src/app/ipc_server.rs 主进程 UDS IPC 监听与 Workspace::try_change 热同步桥接
 src/app/calendar.rs   自适应月历、任务圆点、当天任务
 src/app/editor.rs     任务编辑、原生富文本与恢复桥接
 src/app/task_dialog.rs 独立任务窗口、定位与多窗口生命周期

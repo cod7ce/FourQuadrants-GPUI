@@ -4,6 +4,15 @@ version = "0.22.6"
 edition = "2024"
 description = "A native macOS Eisenhower matrix, built with GPUI"
 license = "MIT"
+default-run = "four-quadrants"
+
+[[bin]]
+name = "four-quadrants"
+path = "src/main.rs"
+
+[[bin]]
+name = "si"
+path = "src/bin/si.rs"
 
 [dependencies]
 anyhow = "1"

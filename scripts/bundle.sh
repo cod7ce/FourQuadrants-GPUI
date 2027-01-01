@@ -31,9 +31,9 @@ export SPARKLE_SDK
 export MACOSX_DEPLOYMENT_TARGET=14.0
 bash "$ROOT/scripts/build-native.sh"
 if [[ "$PROFILE" == release ]]; then
-  cargo build --locked --release --manifest-path "$ROOT/Cargo.toml"
+  cargo build --locked --release --bins --manifest-path "$ROOT/Cargo.toml"
 else
-  cargo build --locked --manifest-path "$ROOT/Cargo.toml"
+  cargo build --locked --bins --manifest-path "$ROOT/Cargo.toml"
 fi
 
 mkdir -p "$ROOT/dist"
@@ -43,6 +43,7 @@ APP_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$ROOT/native/AppIn
 APP="$STAGING/$APP_NAME.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$ROOT/target/$PROFILE/four-quadrants" "$APP/Contents/MacOS/four-quadrants"
+cp "$ROOT/target/$PROFILE/si" "$APP/Contents/MacOS/si"
 cp "$ROOT/target/native/four-quadrants-helper" "$APP/Contents/MacOS/four-quadrants-helper"
 ditto "$ROOT/target/native/FourQuadrantsHelper.app" "$APP/Contents/MacOS/FourQuadrantsHelper.app"
 # ditto retains the framework's Versions/Current and resource symlinks.
