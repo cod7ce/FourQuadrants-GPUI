@@ -188,7 +188,7 @@ fn live_ipc_mode_hot_sync_and_draft_conflict() {
                 let mut doc = doc_srv.lock().unwrap();
                 let ctx = LiveContext {
                     app_pid: Some(std::process::id()),
-                    app_version: Some("0.22.6".into()),
+                    app_version: Some(env!("CARGO_PKG_VERSION").into()),
                     data_path: Some(data_display),
                     socket_path: Some(sock_display),
                     backup_exists: Some(false),
