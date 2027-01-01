@@ -59,6 +59,7 @@ fn quit_application(cx: &mut App) {
 #[action(namespace = application, no_json)]
 enum MenuCommand {
     Settings,
+    InstallCli,
     Quit,
     ShowWorkspace,
     CloseWindow,
@@ -82,6 +83,7 @@ impl MenuCommand {
     fn action(self) -> Box<dyn Action> {
         match self {
             Self::Settings => Box::new(Settings),
+            Self::InstallCli => Box::new(InstallCli),
             Self::Quit => Box::new(Quit),
             Self::ShowWorkspace => Box::new(ShowBoard),
             Self::CloseWindow => Box::new(CloseWindow),
@@ -120,6 +122,7 @@ fn init_menu_commands(cx: &mut App) {
         let workspace_command = matches!(
             command,
             MenuCommand::Settings
+                | MenuCommand::InstallCli
                 | MenuCommand::NewTask
                 | MenuCommand::PasteTask
                 | MenuCommand::ExportMarkdown
@@ -401,6 +404,14 @@ fn cli() -> anyhow::Result<()> {
                 name: APP_NAME.into(),
                 items: vec![
                     MenuItem::action("Settings…", MenuCommand::Settings),
+                    MenuItem::action(
+                        if en {
+                            "Install CLI & AI Skill…"
+                        } else {
+                            "安装命令行工具与 AI Skill…"
+                        },
+                        MenuCommand::InstallCli,
+                    ),
                     MenuItem::separator(),
                     MenuItem::action(
                         if en {

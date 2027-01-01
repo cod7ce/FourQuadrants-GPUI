@@ -8,6 +8,7 @@ use super::*;
 use four_quadrants::cli_ops::{ErrorCode, LiveContext, OpError, execute_command};
 use four_quadrants::ipc::{self, IpcRequest, IpcResponse};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -120,6 +121,81 @@ impl Workspace {
         });
     }
 
+    pub(super) fn ipc_socket_online(&self) -> Option<&Path> {
+        self.ipc_server
+            .as_ref()
+            .map(|handle| handle.socket_path.as_path())
+    }
+
+    pub fn install_cli_and_skill(&mut self, open_settings: bool, cx: &mut Context<Self>) {
+        if open_settings {
+            self.page = Page::Settings;
+            self.settings_editor.show_data_tab();
+        }
+        let en = self.doc.settings.language == "en";
+        let Some(si_bin) = bundled_si_path() else {
+            self.error = Some(
+                if en {
+                    "Bundled `si` CLI executable was not found next to the app binary."
+                } else {
+                    "未在应用包内找到 `si` 命令行工具，请确认使用完整构建包运行。"
+                }
+                .to_string(),
+            );
+            cx.notify();
+            return;
+        };
+        self.cli_setup_notice = Some(if en {
+            "Installing `si` CLI and AI Skill…".to_string()
+        } else {
+            "正在安装 `si` 命令行工具与 AI Skill…".to_string()
+        });
+        self.error = None;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { run_bundled_si_setup(&si_bin) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let en = this.doc.settings.language == "en";
+                match result {
+                    Ok(summary) => {
+                        let mut message = if en {
+                            format!("Installed: {} & {}", summary.bin_link, summary.skill_path)
+                        } else {
+                            format!("安装完成：{} 与 {}", summary.bin_link, summary.skill_path)
+                        };
+                        if !summary.in_path {
+                            message.push_str(if en {
+                                " (add ~/.local/bin to PATH to run `si` from any terminal)"
+                            } else {
+                                "（请确保 ~/.local/bin 已加入 PATH）"
+                            });
+                        }
+                        this.cli_setup_notice = Some(message.clone());
+                        this.status = message;
+                        this.error = None;
+                    }
+                    Err(error) => {
+                        this.cli_setup_notice = None;
+                        this.error = Some(format!(
+                            "{}: {error:#}",
+                            if en {
+                                "CLI & AI Skill installation failed"
+                            } else {
+                                "安装命令行工具与 AI Skill 失败"
+                            }
+                        ));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn live_ipc_context(&self, cx: &App) -> LiveContext {
         LiveContext {
             app_pid: Some(std::process::id()),
@@ -167,4 +243,72 @@ impl Workspace {
         }
         IpcResponse::ok(outcome.data, outcome.warnings)
     }
+}
+
+struct CliSetupSummary {
+    bin_link: String,
+    skill_path: String,
+    in_path: bool,
+}
+
+pub(super) struct CliInstallStatus {
+    pub bin_link: PathBuf,
+    pub bin_installed: bool,
+    pub skill_path: PathBuf,
+    pub skill_installed: bool,
+}
+
+pub(super) fn current_cli_install_status() -> Option<CliInstallStatus> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let bin_link = home.join(".local").join("bin").join("si");
+    let skill_path = home
+        .join(".agents")
+        .join("skills")
+        .join("si")
+        .join("SKILL.md");
+    let bin_installed = bin_link.exists();
+    let skill_installed = skill_path.is_file();
+    Some(CliInstallStatus {
+        bin_link,
+        bin_installed,
+        skill_path,
+        skill_installed,
+    })
+}
+
+fn bundled_si_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let candidate = exe.parent()?.join("si");
+    candidate.is_file().then_some(candidate)
+}
+
+fn run_bundled_si_setup(si_bin: &Path) -> anyhow::Result<CliSetupSummary> {
+    let output = std::process::Command::new(si_bin)
+        .args(["setup", "--link-bin", "--install-skill", "--json"])
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let parsed: serde_json::Value = serde_json::from_str(&stdout).map_err(|err| {
+        anyhow::anyhow!(
+            "unexpected output from `si setup` (status {:?}): {err}; stderr: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )
+    })?;
+    if !output.status.success() || parsed["ok"] != serde_json::json!(true) {
+        let msg = parsed["error"]["message"]
+            .as_str()
+            .unwrap_or("unknown setup error");
+        anyhow::bail!("{msg}");
+    }
+    Ok(CliSetupSummary {
+        bin_link: parsed["data"]["bin"]["link"]
+            .as_str()
+            .unwrap_or("~/.local/bin/si")
+            .to_string(),
+        skill_path: parsed["data"]["skill"]
+            .as_str()
+            .unwrap_or("~/.agents/skills/si/SKILL.md")
+            .to_string(),
+        in_path: parsed["data"]["bin"]["inPath"].as_bool().unwrap_or(true),
+    })
 }

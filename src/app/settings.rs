@@ -247,6 +247,10 @@ pub struct SettingsEditor {
 }
 
 impl SettingsEditor {
+    pub(super) fn show_data_tab(&mut self) {
+        self.active_tab = SettingsTab::Data;
+    }
+
     pub fn new(doc: &Document, window: &mut Window, cx: &mut App) -> Self {
         let s = &doc.settings;
         Self {
@@ -1757,6 +1761,95 @@ impl Workspace {
                 .child(div().flex_1().min_w_0().child(directory.to_string_lossy().into_owned())))
             .child(chip("settings-reveal-storage", self.t("在 Finder 中显示数据目录", "Reveal data folder in Finder").to_owned(), p)
                 .on_click(move |_, _, cx| cx.reveal_path(&directory)))
+            .child(self.settings_cli_integration(p, cx))
+            .into_any_element()
+    }
+
+    fn settings_cli_integration(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let install = super::ipc_server::current_cli_install_status();
+        let ipc_line = match self.ipc_socket_online() {
+            Some(sock) => format!(
+                "{}: {}",
+                self.t("热同步 Socket（在线）", "Hot-sync socket (online)"),
+                sock.display()
+            ),
+            None => self
+                .t("热同步 Socket：未启动", "Hot-sync socket: inactive")
+                .to_owned(),
+        };
+        let bin_line = match &install {
+            Some(st) if st.bin_installed => format!(
+                "CLI (`si`): {} · {}",
+                self.t("已安装", "Installed"),
+                st.bin_link.display()
+            ),
+            Some(st) => format!(
+                "CLI (`si`): {} ({})",
+                self.t("未安装", "Not installed"),
+                st.bin_link.display()
+            ),
+            None => "CLI (`si`): -".to_owned(),
+        };
+        let skill_line = match &install {
+            Some(st) if st.skill_installed => format!(
+                "AI Skill: {} · {}",
+                self.t("已安装", "Installed"),
+                st.skill_path.display()
+            ),
+            Some(st) => format!(
+                "AI Skill: {} ({})",
+                self.t("未安装", "Not installed"),
+                st.skill_path.display()
+            ),
+            None => "AI Skill: -".to_owned(),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .mt_4()
+            .p_4()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.surface)
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(self.t("命令行工具与 AI Skill（si）", "CLI & AI Skill (si)").to_owned()),
+            )
+            .child(div().text_size(px(12.)).text_color(p.muted).child(self.t(
+                "安装 `~/.local/bin/si` 软链与 `~/.agents/skills/si/SKILL.md`，让终端与 AI 助手实时热同步操作「肆」。也可随时通过菜单栏「肆 · ONES → 安装命令行工具与 AI Skill…」触发。",
+                "Install the `~/.local/bin/si` symlink and `~/.agents/skills/si/SKILL.md` so terminals and AI agents can control the app with live hot-sync. Also available from the app menu.",
+            ).to_owned()))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .pt_1()
+                    .text_size(px(11.))
+                    .text_color(p.muted)
+                    .child(bin_line)
+                    .child(skill_line)
+                    .child(ipc_line),
+            )
+            .when_some(self.cli_setup_notice.clone(), |el, notice| {
+                el.child(div().text_size(px(12.)).text_color(p.accent).child(notice))
+            })
+            .child(
+                div().flex().flex_wrap().gap_2().pt_2().child(
+                    chip(
+                        "settings-install-cli",
+                        self.t("安装 / 更新 si 与 AI Skill", "Install / update si & AI Skill")
+                            .to_owned(),
+                        p,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.install_cli_and_skill(false, cx);
+                    })),
+                ),
+            )
             .into_any_element()
     }
 }

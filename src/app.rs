@@ -63,6 +63,7 @@ actions!(
         ShowCalendar,
         ShowNotes,
         PasteTask,
+        InstallCli,
         IncreaseFont,
         DecreaseFont,
         ResetFont
@@ -254,6 +255,7 @@ pub struct Workspace {
     update_status: crate::native::UpdateStatus,
     updater_task: Option<gpui::Task<()>>,
     ipc_server: Option<ipc_server::IpcServerHandle>,
+    cli_setup_notice: Option<String>,
     pub status: String,
     pub error: Option<String>,
     pub focus: FocusHandle,
@@ -833,6 +835,7 @@ impl Workspace {
             update_status: crate::native::UpdateStatus::default(),
             updater_task: None,
             ipc_server: None,
+            cli_setup_notice: None,
             status: String::new(),
             error: None,
             focus: cx.focus_handle(),
@@ -4042,6 +4045,9 @@ impl Render for Workspace {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PasteTask, window, cx| this.paste_task(window, cx)))
+            .on_action(cx.listener(|this, _: &InstallCli, _, cx| {
+                this.install_cli_and_skill(true, cx);
+            }))
             .child(
                 div()
                     .flex()
